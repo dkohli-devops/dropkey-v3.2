@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DropKey — Server Status</title>
+<!-- FIX 3: Runtime config injection — no auth required for this page -->
+<script src="/config.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;600;700;800&display=swap');
+
+  /* FIX 2: CSS variables match dashboard.html exactly */
+  :root {
+    --bg0:     #080b10;
+    --bg1:     #0d1117;
+    --bg2:     #111820;
+    --bg3:     #161e2a;
+    --bg4:     #1c2635;
+    --border:  rgba(99,179,237,0.12);
+    --border2: rgba(99,179,237,0.22);
+    --accent:  #38bdf8;
+    --accent2: #0ea5e9;
+    --green:   #34d399;
+    --yellow:  #fbbf24;
+    --red:     #f87171;
+    --purple:  #a78bfa;
+    --text0:   #f0f6ff;
+    --text1:   #94a3b8;
+    --text2:   #475569;
+    --mono:    'JetBrains Mono', monospace;
+    --sans:    'Syne', sans-serif;
+    --radius:  10px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg0);
+    color: var(--text0);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 0 0 3rem;
+  }
+
+  /* ── Header ─────────────────────────────────────────────────────────── */
+  header {
+    background: var(--bg1);
+    border-bottom: 1px solid var(--border);
+    padding: 1.1rem 2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+  .logo { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+  .logo span { color: var(--accent); }
+  .logo-sub { font-family: var(--mono); font-size: 0.68rem; color: var(--text2);
+    letter-spacing: 0.1em; margin-top: 1px; }
+  header a.back {
+    margin-left: auto; color: var(--text1); font-family: var(--mono);
+    font-size: 0.75rem; text-decoration: none; letter-spacing: 0.05em;
+  }
+  header a.back:hover { color: var(--accent); }
+
+  /* ── Layout ─────────────────────────────────────────────────────────── */
+  .page { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem; }
+
+  /* ── Cards ──────────────────────────────────────────────────────────── */
+  .card {
+    background: var(--bg1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.4rem 1.6rem;
+    margin-bottom: 1.4rem;
+  }
+  .card-title {
+    font-size: 0.7rem; font-family: var(--mono); letter-spacing: 0.12em;
+    color: var(--text2); text-transform: uppercase; margin-bottom: 1rem;
+  }
+
+  /* ── Status banner ──────────────────────────────────────────────────── */
+  .status-banner {
+    border-radius: var(--radius);
+    padding: 1rem 1.4rem;
+    display: flex; align-items: center; gap: 0.9rem;
+    font-weight: 700; font-size: 1.05rem; margin-bottom: 1rem;
+    transition: background 0.3s;
+  }
+  .status-banner.ok  { background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.3); }
+  .status-banner.err { background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .dot.green  { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.red    { background: var(--red);   box-shadow: 0 0 8px var(--red); }
+  .dot.pulse  { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+  /* ── Stat row ───────────────────────────────────────────────────────── */
+  .stat-row {
+    display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.6rem;
+  }
+  .stat {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 0.5rem 1rem;
+    font-family: var(--mono); font-size: 0.78rem;
+  }
+  .stat-val { color: var(--accent); font-weight: 700; font-size: 1rem; }
+  .stat-lbl { color: var(--text2); font-size: 0.65rem; margin-top: 1px; }
+  .badge {
+    display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px;
+    font-family: var(--mono); font-size: 0.65rem; font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+  .badge.redis   { background: rgba(52,211,153,0.15); color: var(--green); }
+  .badge.memory  { background: rgba(251,191,36,0.15);  color: var(--yellow); }
+
+  /* ── Session checker ────────────────────────────────────────────────── */
+  .input-row { display: flex; gap: 0.6rem; margin-bottom: 0.8rem; }
+  .key-input {
+    flex: 1; background: var(--bg2); border: 1px solid var(--border2);
+    border-radius: 8px; padding: 0.55rem 0.9rem;
+    color: var(--text0); font-family: var(--mono); font-size: 0.9rem;
+    outline: none; min-width: 0;
+  }
+  .key-input:focus { border-color: var(--accent); }
+  .btn {
+    background: var(--accent2); color: #fff; border: none;
+    border-radius: 8px; padding: 0.55rem 1.1rem;
+    font-family: var(--mono); font-size: 0.82rem; font-weight: 600;
+    cursor: pointer; letter-spacing: 0.04em; transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--accent); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .session-result {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1rem 1.1rem;
+    font-family: var(--mono); font-size: 0.82rem; line-height: 1.7;
+    display: none;
+  }
+  .session-result.show { display: block; }
+  .session-result.not-found { color: var(--red); }
+  .session-key { color: var(--accent); font-weight: 700; }
+  .session-row { display: flex; justify-content: space-between; gap: 1rem; }
+  .session-row span:first-child { color: var(--text2); }
+  .peer-count { color: var(--green); font-weight: 700; }
+  .countdown { color: var(--yellow); font-weight: 700; }
+
+  /* ── Connectivity test ──────────────────────────────────────────────── */
+  .test-result {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1rem 1.1rem; margin-top: 0.8rem;
+    font-family: var(--mono); font-size: 0.8rem; line-height: 1.9;
+    display: none;
+  }
+  .test-result.show { display: block; }
+  .test-row { display: flex; justify-content: space-between; gap: 0.5rem; }
+  .ok-val   { color: var(--green); font-weight: 700; }
+  .warn-val { color: var(--yellow); font-weight: 700; }
+  .err-val  { color: var(--red);   font-weight: 700; }
+
+  /* ── Tips ───────────────────────────────────────────────────────────── */
+  .tips-list { list-style: none; }
+  .tips-list li {
+    padding: 0.45rem 0; border-bottom: 1px solid var(--border);
+    font-size: 0.9rem; color: var(--text1);
+  }
+  .tips-list li:last-child { border-bottom: none; }
+  .tips-list li::before { content: "→ "; color: var(--accent); font-weight: 700; }
+
+  /* ── Footer ─────────────────────────────────────────────────────────── */
+  footer {
+    text-align: center; font-family: var(--mono); font-size: 0.68rem;
+    color: var(--text2); padding-top: 1.5rem;
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">Drop<span>Key</span></div>
+    <div class="logo-sub">SERVER STATUS</div>
+  </div>
+  <a class="back" href="/">← Back to DropKey</a>
+</header>
+
+<div class="page">
+
+  <!-- ══ SECTION 1: Server Status Banner ══════════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">Server Status</div>
+
+    <div class="status-banner ok" id="status-banner">
+      <div class="dot green pulse" id="status-dot"></div>
+      <span id="status-text">Checking…</span>
+    </div>
+
+    <div class="stat-row" id="stat-row" style="display:none;">
+      <div class="stat">
+        <div class="stat-val" id="stat-sessions">—</div>
+        <div class="stat-lbl">ACTIVE SESSIONS</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val" id="stat-uptime">—</div>
+        <div class="stat-lbl">UPTIME</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val" id="stat-version">—</div>
+        <div class="stat-lbl">VERSION</div>
+      </div>
+      <div class="stat" id="stat-backend-box">
+        <div class="stat-val"><span class="badge" id="stat-backend">—</span></div>
+        <div class="stat-lbl">BACKEND</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ SECTION 2: Session Checker ════════════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">Session Checker</div>
+    <p style="font-size:0.85rem;color:var(--text1);margin-bottom:0.9rem;">
+      Enter your session key to check its current status and time remaining.
+    </p>
+    <div class="input-row">
+      <input
+        class="key-input"
+        id="key-input"
+        type="text"
+        placeholder="Enter session key…"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        maxlength="32"
+      />
+      <button class="btn" id="check-btn" onclick="checkSession()">Check</button>
+    </div>
+    <div class="session-result" id="session-result"></div>
+  </div>
+
+  <!-- ══ SECTION 3: Transfer Tips ══════════════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">For Best Results</div>
+    <ul class="tips-list">
+      <li>Both sender and receiver should be on the <strong>same network</strong> for fastest direct P2P transfers.</li>
+      <li>Transfers across different networks automatically use a <strong>TURN relay</strong> as fallback — slightly slower but still end-to-end encrypted.</li>
+      <li>DropKey stores <strong>zero file data</strong> on its servers — only encrypted WebRTC signaling passes through.</li>
+      <li>Session keys expire after <strong>5 minutes</strong> of inactivity. Start a new session if yours has expired.</li>
+      <li>For the largest files, use a <strong>wired connection</strong> or strong Wi-Fi to avoid transfer interruptions.</li>
+      <li>If a transfer stalls, DropKey will <strong>auto-retry up to 5 times</strong> with exponential backoff before failing.</li>
+    </ul>
+  </div>
+
+  <!-- ══ SECTION 4: Connectivity Self-Test ════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">Connectivity Self-Test</div>
+    <p style="font-size:0.85rem;color:var(--text1);margin-bottom:0.9rem;">
+      Check your connection to DropKey servers from this browser.
+    </p>
+    <button class="btn" id="test-btn" onclick="runConnTest()">Test my connection</button>
+    <div class="test-result" id="test-result"></div>
+  </div>
+
+</div>
+
+<footer>
+  DropKey v3 · <a href="/">Transfer files</a> · <a href="/status">Uptime</a> · <a href="/legal">Privacy &amp; Terms</a>
+  · Status auto-refreshes every 30s
+</footer>
+
+<script>
+// ── FIX 2: user.html — User-facing server status page
+// No authentication required. Polls /health every 30s.
+// FIX 2a: Uses GET /session-status/{key} for session lookup.
+// FIX 3: Backend URL derived from window.__DROPKEY_CONFIG__ (injected by /config.js).
+
+// Derive the backend base URL from /config.js runtime config (FIX 3) or same-origin
+const _cfg  = window.__DROPKEY_CONFIG__;
+const _host = _cfg && _cfg.backendHost ? _cfg.backendHost : window.location.host;
+const _proto = window.location.protocol === 'https:' ? 'https' : 'http';
+const BACKEND_BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? `http://${window.location.hostname}:8000`
+  : `${_proto}://${_host}`;
+
+// ── Section 1: Server Status ──────────────────────────────────────────────
+let _healthTimer = null;
+
+async function fetchHealth() {
+  const banner  = document.getElementById('status-banner');
+  const dot     = document.getElementById('status-dot');
+  const text    = document.getElementById('status-text');
+  const statRow = document.getElementById('stat-row');
+
+  try {
+    const t0   = performance.now();
+    const resp = await fetch(BACKEND_BASE + '/health', { cache: 'no-store' });
+    const ms   = Math.round(performance.now() - t0);
+
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+
+    // Green banner
+    banner.className = 'status-banner ok';
+    dot.className    = 'dot green pulse';
+    text.textContent = 'All systems operational';
+    statRow.style.display = 'flex';
+
+    // Stats
+    document.getElementById('stat-sessions').textContent = data.active_sessions ?? '—';
+    document.getElementById('stat-uptime').textContent   = _fmtUptime(data.uptime_seconds);
+    document.getElementById('stat-version').textContent  = data.version || '—';
+
+    const backendEl = document.getElementById('stat-backend');
+    const be = data.backend || 'memory';
+    backendEl.textContent = be;
+    backendEl.className   = 'badge ' + (be === 'redis' ? 'redis' : 'memory');
+
+    // TURN degraded warning (does not affect server-ok status)
+    if (data.turn_degraded) {
+      text.textContent = 'Operational (TURN relay degraded)';
+    }
+
+  } catch {
+    banner.className = 'status-banner err';
+    dot.className    = 'dot red';
+    text.textContent = 'Service disrupted — server unreachable';
+    statRow.style.display = 'none';
+  }
+}
+
+function _fmtUptime(secs) {
+  if (!secs) return '—';
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+// ── Section 2: Session Checker ────────────────────────────────────────────
+let _countdownTimer = null;
+let _expiresAt      = 0;   // absolute timestamp (ms) for countdown
+
+async function checkSession() {
+  const input  = document.getElementById('key-input');
+  const result = document.getElementById('session-result');
+  const btn    = document.getElementById('check-btn');
+  const key    = input.value.trim();
+
+  if (!key) { showSessionResult(false, null, 'Enter a session key first.'); return; }
+
+  btn.disabled = true;
+  result.className = 'session-result show';
+  result.innerHTML = '<span style="color:var(--text2);">Checking…</span>';
+
+  try {
+    const resp = await fetch(`${BACKEND_BASE}/session-status/${encodeURIComponent(key)}`);
+    if (resp.status === 400) {
+      showSessionResult(false, null, 'Invalid key format.');
+      btn.disabled = false;
+      return;
+    }
+    if (resp.status === 429) {
+      showSessionResult(false, null, 'Too many checks. Wait a moment and try again.');
+      btn.disabled = false;
+      return;
+    }
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+    const data = await resp.json();
+    if (!data.found) {
+      showSessionResult(false, null, 'Session expired or not found.');
+    } else {
+      _expiresAt = Date.now() + (data.expires_in_seconds * 1000);
+      showSessionResult(true, data, null);
+      _startCountdown();
+    }
+  } catch {
+    showSessionResult(false, null, 'Could not reach server. Check your connection.');
+  }
+  btn.disabled = false;
+}
+
+function showSessionResult(found, data, errMsg) {
+  const el = document.getElementById('session-result');
+  el.className = 'session-result show' + (found ? '' : ' not-found');
+
+  if (!found) {
+    el.innerHTML = `<span>⚠️ ${errMsg || 'Session expired or not found.'}</span>`;
+    if (_countdownTimer) { clearInterval(_countdownTimer); _countdownTimer = null; }
+    return;
+  }
+
+  const peers    = data.peers_connected ?? 0;
+  const peerText = peers === 2 ? '2 / 2 — both connected'
+                 : peers === 1 ? '1 / 2 — waiting for peer'
+                 :               '0 / 2 — no peers connected';
+
+  const createdLine = data.created_at
+    ? `<div class="session-row"><span>Created</span><span>${new Date(data.created_at * 1000).toLocaleTimeString()}</span></div>`
+    : '';
+
+  el.innerHTML = `
+    <div class="session-row">
+      <span>Key</span>
+      <span class="session-key">${_esc(data.key_prefix)}</span>
+    </div>
+    ${createdLine}
+    <div class="session-row">
+      <span>Expires in</span>
+      <span class="countdown" id="countdown-val">${data.expires_in_seconds}s</span>
+    </div>
+    <div class="session-row">
+      <span>Peers connected</span>
+      <span class="peer-count">${_esc(peerText)}</span>
+    </div>`;
+}
+
+function _startCountdown() {
+  if (_countdownTimer) clearInterval(_countdownTimer);
+  _countdownTimer = setInterval(() => {
+    const remaining = Math.max(0, Math.round((_expiresAt - Date.now()) / 1000));
+    const el = document.getElementById('countdown-val');
+    if (el) el.textContent = remaining + 's';
+    if (remaining <= 0) {
+      clearInterval(_countdownTimer);
+      _countdownTimer = null;
+      showSessionResult(false, null, 'Session has expired.');
+    }
+  }, 1000);
+}
+
+// Allow pressing Enter in the key input
+document.addEventListener('DOMContentLoaded', () => {
+  const input = document.getElementById('key-input');
+  if (input) {
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') checkSession(); });
+  }
+});
+
+// ── Section 4: Connectivity Self-Test ────────────────────────────────────
+async function runConnTest() {
+  const btn    = document.getElementById('test-btn');
+  const result = document.getElementById('test-result');
+  btn.disabled = true;
+  result.className  = 'test-result show';
+  result.innerHTML  = '<span style="color:var(--text2);">Testing…</span>';
+
+  const rows = [];
+
+  // 1. HTTPS confirmed
+  const isHttps = window.location.protocol === 'https:';
+  rows.push({ label: 'HTTPS', val: isHttps ? 'Yes' : 'No (HTTP only)', cls: isHttps ? 'ok-val' : 'warn-val' });
+
+  // 2. /health latency
+  let latency = null, healthOk = false;
+  try {
+    const t0   = performance.now();
+    const resp = await fetch(BACKEND_BASE + '/health', { cache: 'no-store' });
+    latency    = Math.round(performance.now() - t0);
+    healthOk   = resp.ok;
+  } catch { /* handled below */ }
+
+  if (healthOk && latency !== null) {
+    const lCls = latency < 100 ? 'ok-val' : latency < 400 ? 'warn-val' : 'err-val';
+    rows.push({ label: 'Server latency', val: `${latency}ms`, cls: lCls });
+    rows.push({ label: 'Server reachable', val: 'Yes', cls: 'ok-val' });
+  } else {
+    rows.push({ label: 'Server reachable', val: 'No', cls: 'err-val' });
+  }
+
+  // 3. WebSocket reachable (brief connect attempt)
+  let wsOk = false;
+  try {
+    const wsProto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const wsHost  = _cfg && _cfg.backendHost ? _cfg.backendHost : window.location.host;
+    const wsLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const wsUrl   = wsLocal ? `ws://${window.location.hostname}:8000/health` : `${wsProto}://${wsHost}/health`;
+    await new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl);
+      const t  = setTimeout(() => { ws.close(); resolve(); }, 3000);
+      ws.onopen   = () => { wsOk = true; clearTimeout(t); ws.close(); resolve(); };
+      ws.onerror  = () => { clearTimeout(t); resolve(); };
+      ws.onclose  = () => { clearTimeout(t); resolve(); };
+    });
+  } catch { /* wsOk stays false */ }
+  rows.push({ label: 'WebSocket reachable', val: wsOk ? 'Yes' : 'No / Timeout', cls: wsOk ? 'ok-val' : 'warn-val' });
+
+  // Render results
+  result.innerHTML = rows.map(r =>
+    `<div class="test-row"><span style="color:var(--text2);">${_esc(r.label)}</span><span class="${r.cls}">${_esc(r.val)}</span></div>`
+  ).join('');
+
+  btn.disabled = false;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function _esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Init + polling ────────────────────────────────────────────────────────
+fetchHealth();
+// Auto-refresh health every 30 seconds
+if (_healthTimer) clearInterval(_healthTimer);
+_healthTimer = setInterval(fetchHealth, 30_000);
+</script>
+</body>
+</html>

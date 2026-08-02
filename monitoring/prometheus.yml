@@ -1,0 +1,12 @@
+# Prometheus scrape config for DropKey
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'dropkey'
+    static_configs:
+      - targets: ['app:8000']
+    metrics_path: /metrics/prometheus
+    bearer_token_file: /run/secrets/metrics_token
+    scrape_interval: 30s

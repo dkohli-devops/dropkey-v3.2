@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>DropKey Status</title>
+  <script src="/config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #0a0a0f; --bg2: #111118; --surf: #16161f; --surf2: #1e1e2a;
+      --brd: #2a2a3a; --brd2: #383850;
+      --accent: #00e5a0; --accent2: #00b8ff;
+      --warn: #ffb347; --error: #ff4d6d;
+      --text: #e8e8f0; --dim: #7a7a9a; --dimmer: #44445a;
+      --mono: "Space Mono", monospace; --sans: "Syne", sans-serif;
+      --r: 4px; --rl: 10px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans);
+           min-height: 100vh; display: flex; flex-direction: column; }
+
+    header { padding: 20px 40px; border-bottom: 1px solid var(--brd);
+             display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-size: 1.3rem; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .logo-icon { color: var(--accent); }
+    .logo a { color: inherit; text-decoration: none; }
+    .header-tag { font-family: var(--mono); font-size: 0.6rem; color: var(--dim);
+                  border: 1px solid var(--brd2); border-radius: 3px; padding: 2px 8px; }
+
+    main { flex: 1; max-width: 780px; width: 100%; margin: 0 auto; padding: 40px 20px; }
+
+    /* ── Hero status banner ── */
+    .status-banner {
+      display: flex; align-items: center; gap: 16px;
+      padding: 20px 24px; border-radius: var(--rl); margin-bottom: 28px;
+      border: 1px solid; transition: background 0.4s, border-color 0.4s;
+    }
+    .status-banner.ok  { background: rgba(0,229,160,.08); border-color: rgba(0,229,160,.3); }
+    .status-banner.warn { background: rgba(255,179,71,.08); border-color: rgba(255,179,71,.3); }
+    .status-banner.err { background: rgba(255,77,109,.08); border-color: rgba(255,77,109,.3); }
+    .status-dot-big {
+      width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;
+      transition: background 0.4s;
+    }
+    .status-dot-big.ok   { background: var(--accent); animation: pulse-g 2s infinite; }
+    .status-dot-big.warn { background: var(--warn); }
+    .status-dot-big.err  { background: var(--error); }
+    @keyframes pulse-g {
+      0%  { box-shadow: 0 0 0 0 rgba(0,229,160,.5); }
+      70% { box-shadow: 0 0 0 10px rgba(0,229,160,0); }
+      100%{ box-shadow: 0 0 0 0 rgba(0,229,160,0); }
+    }
+    .status-text { flex: 1; }
+    .status-headline { font-size: 1.1rem; font-weight: 700; }
+    .status-sub { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); margin-top: 3px; }
+    .last-checked { font-family: var(--mono); font-size: 0.65rem; color: var(--dimmer); flex-shrink: 0; }
+
+    /* ── Cards ── */
+    .card { background: var(--surf); border: 1px solid var(--brd);
+            border-radius: var(--rl); margin-bottom: 16px; }
+    .card-header { padding: 14px 20px; border-bottom: 1px solid var(--brd);
+                   font-family: var(--mono); font-size: 0.7rem; color: var(--dim);
+                   letter-spacing: 0.08em; }
+    .card-body { padding: 0 20px 4px; }
+
+    /* ── Component table ── */
+    .comp-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 0; border-bottom: 1px solid var(--brd);
+      font-size: 0.88rem;
+    }
+    .comp-row:last-child { border-bottom: none; }
+    .comp-name { display: flex; align-items: center; gap: 10px; }
+    .comp-icon { font-size: 1rem; width: 22px; text-align: center; }
+    .comp-badge {
+      font-family: var(--mono); font-size: 0.68rem;
+      padding: 3px 10px; border-radius: 3px; border: 1px solid;
+    }
+    .badge-ok   { color: var(--accent); border-color: rgba(0,229,160,.35); background: rgba(0,229,160,.08); }
+    .badge-warn { color: var(--warn);   border-color: rgba(255,179,71,.35); background: rgba(255,179,71,.08); }
+    .badge-err  { color: var(--error);  border-color: rgba(255,77,109,.35);  background: rgba(255,77,109,.08); }
+    .badge-na   { color: var(--dimmer); border-color: var(--brd); }
+
+    /* ── Metrics row ── */
+    .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px 0; }
+    .metric-item { display: flex; flex-direction: column; gap: 3px; }
+    .metric-label { font-family: var(--mono); font-size: 0.65rem; color: var(--dim); letter-spacing: 0.06em; }
+    .metric-value { font-family: var(--mono); font-size: 1rem; font-weight: 700; color: var(--text); }
+
+    /* ── Sparkline ── */
+    .sparkline-wrap { padding: 14px 0 6px; }
+    .sparkline-label { font-family: var(--mono); font-size: 0.65rem; color: var(--dim); margin-bottom: 6px; }
+    canvas#sparkline { width: 100%; height: 50px; display: block; }
+
+    /* ── Footer ── */
+    footer { text-align: center; padding: 18px; border-top: 1px solid var(--brd);
+             font-family: var(--mono); font-size: 0.6rem; color: var(--dimmer); }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 500px) {
+      header { padding: 14px 16px; }
+      main { padding: 24px 14px; }
+      .metrics-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="logo-icon">⬡</span>
+    <a href="/">DropKey</a>
+  </div>
+  <span class="header-tag">System Status</span>
+</header>
+
+<main>
+
+  <!-- Hero status banner -->
+  <div class="status-banner ok" id="hero-banner">
+    <div class="status-dot-big ok" id="hero-dot"></div>
+    <div class="status-text">
+      <div class="status-headline" id="hero-headline">Checking status…</div>
+      <div class="status-sub" id="hero-sub">Fetching server health…</div>
+    </div>
+    <div class="last-checked" id="last-checked"></div>
+  </div>
+
+  <!-- Component table -->
+  <div class="card">
+    <div class="card-header">COMPONENT STATUS</div>
+    <div class="card-body">
+
+      <div class="comp-row">
+        <div class="comp-name">
+          <span class="comp-icon">⚡</span>
+          <span>API Server</span>
+        </div>
+        <span class="comp-badge badge-na" id="comp-api">checking…</span>
+      </div>
+
+      <div class="comp-row">
+        <div class="comp-name">
+          <span class="comp-icon">🔌</span>
+          <span>WebSocket Signaling</span>
+        </div>
+        <span class="comp-badge badge-na" id="comp-ws">checking…</span>
+      </div>
+
+      <div class="comp-row">
+        <div class="comp-name">
+          <span class="comp-icon">💾</span>
+          <span>Session Store</span>
+        </div>
+        <span class="comp-badge badge-na" id="comp-store">checking…</span>
+      </div>
+
+      <div class="comp-row">
+        <div class="comp-name">
+          <span class="comp-icon">🌍</span>
+          <span>TURN Relay</span>
+        </div>
+        <span class="comp-badge badge-na" id="comp-turn">not configured</span>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Public metrics -->
+  <div class="card">
+    <div class="card-header">METRICS SNAPSHOT</div>
+    <div class="card-body">
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">ACTIVE SESSIONS</span>
+          <span class="metric-value" id="m-sessions">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">SERVER UPTIME</span>
+          <span class="metric-value" id="m-uptime">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">API LATENCY</span>
+          <span class="metric-value" id="m-latency">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">BACKEND</span>
+          <span class="metric-value" id="m-backend">—</span>
+        </div>
+      </div>
+
+      <!-- Response time sparkline -->
+      <div class="sparkline-wrap">
+        <div class="sparkline-label">RESPONSE TIME (last 20 checks)</div>
+        <canvas id="sparkline" height="50"></canvas>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  Real-time data · Updates every 60s ·
+  <a href="/">Transfer files</a> ·
+  <a href="/user">Session checker</a> ·
+  <a href="/legal">Privacy & Terms</a>
+</footer>
+
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+const BACKEND = (() => {
+  const cfg   = window.__DROPKEY_CONFIG__;
+  const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const host  = local ? location.hostname + ':8000' : location.host;
+  const proto = location.protocol === 'https:' ? 'https' : 'http';
+  const ws    = location.protocol === 'https:' ? 'wss'   : 'ws';
+  if (cfg && cfg.backendHost) return { http: 'https://' + cfg.backendHost, ws: 'wss://' + cfg.backendHost };
+  return { http: proto + '://' + host, ws: ws + '://' + host };
+})();
+
+// ── State ────────────────────────────────────────────────────────────────────
+const _latencyHistory = [];   // last 20 readings in ms
+let   _checkTimer     = null;
+
+// ── DOM helpers ──────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+function setComp(id, text, cls) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className   = 'comp-badge badge-' + cls;
+}
+function fmtUptime(s) {
+  if (!s || s < 0) return '—';
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600),
+        m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + 'd ' + h + 'h';
+  if (h > 0) return h + 'h ' + m + 'm';
+  return m + 'm';
+}
+
+// ── Sparkline ────────────────────────────────────────────────────────────────
+function drawSparkline() {
+  const canvas = $('sparkline');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W   = canvas.offsetWidth || 700;
+  const H   = canvas.height;
+  canvas.width = W;
+  ctx.clearRect(0, 0, W, H);
+
+  if (_latencyHistory.length < 2) {
+    ctx.fillStyle = '#44445a';
+    ctx.font      = '11px Space Mono, monospace';
+    ctx.fillText('Collecting data…', 8, H / 2 + 4);
+    return;
+  }
+
+  const max  = Math.max(..._latencyHistory, 50);
+  const pts  = _latencyHistory.map((v, i) => ({
+    x: (i / (_latencyHistory.length - 1)) * W,
+    y: H - (v / max) * (H - 6) - 3,
+  }));
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.strokeStyle = '#00e5a0';
+  ctx.lineWidth   = 1.5;
+  ctx.stroke();
+
+  // Fill under line
+  ctx.lineTo(pts[pts.length - 1].x, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,229,160,0.06)';
+  ctx.fill();
+}
+
+// ── WS reachability probe ────────────────────────────────────────────────────
+function probeWS() {
+  return new Promise(resolve => {
+    try {
+      const ws = new WebSocket(BACKEND.ws + '/ws/PROBEX/sender');
+      const t  = setTimeout(() => { try { ws.close(); } catch {} resolve(false); }, 3000);
+      ws.onopen  = () => { clearTimeout(t); ws.close(); resolve(true); };
+      // Close code 4001 means WS is reachable but key invalid — that's fine for a probe
+      ws.onclose = e => { clearTimeout(t); resolve(e.code !== 1006); };
+      ws.onerror = () => { clearTimeout(t); resolve(false); };
+    } catch { resolve(false); }
+  });
+}
+
+// ── Main health check ────────────────────────────────────────────────────────
+async function checkHealth() {
+  const t0 = performance.now();
+  let   data = null;
+  let   ok   = false;
+
+  try {
+    const res = await fetch(BACKEND.http + '/health', { cache: 'no-store' });
+    const ms  = Math.round(performance.now() - t0);
+    data = await res.json();
+    ok   = res.ok && data.status === 'ok';
+
+    // Latency history
+    _latencyHistory.push(ms);
+    if (_latencyHistory.length > 20) _latencyHistory.shift();
+    $('m-latency').textContent = ms + 'ms';
+
+    // Update metrics
+    $('m-sessions').textContent = data.active_sessions ?? '—';
+    $('m-uptime').textContent   = fmtUptime(data.uptime_seconds ?? null);
+    $('m-backend').textContent  = (data.backend || '—').toUpperCase();
+
+    // API component
+    setComp('comp-api', ok ? '● Operational' : '● Degraded', ok ? 'ok' : 'err');
+
+    // Session store
+    const storeOk  = data.backend === 'redis' || data.backend === 'memory';
+    const storeTxt = data.backend === 'redis'   ? '● Redis'
+                   : data.backend === 'memory'  ? '● Memory (fallback)'
+                   : '● Unknown';
+    setComp('comp-store', storeTxt, storeOk ? 'ok' : 'warn');
+
+    // TURN relay
+    if (data.turn_status && Object.keys(data.turn_status).length > 0) {
+      const allUp = Object.values(data.turn_status).every(v => v === true);
+      const anyDown = Object.values(data.turn_status).some(v => v === false);
+      setComp('comp-turn',
+        allUp ? '● Operational' : anyDown ? '● Degraded' : '● Checking',
+        allUp ? 'ok' : 'warn');
+    } else {
+      setComp('comp-turn', 'Not configured', 'na');
+    }
+
+    // Overall hero banner
+    const degraded = data.turn_degraded;
+    const state    = !ok ? 'err' : degraded ? 'warn' : 'ok';
+    _updateHero(state, ok, degraded, ms);
+
+  } catch (e) {
+    _latencyHistory.push(0);
+    if (_latencyHistory.length > 20) _latencyHistory.shift();
+    setComp('comp-api',   '● Unreachable', 'err');
+    setComp('comp-ws',    '—',             'na');
+    setComp('comp-store', '—',             'na');
+    $('m-latency').textContent = 'error';
+    _updateHero('err', false, false, 0);
+  }
+
+  // WS probe (async, non-blocking)
+  probeWS().then(wsOk => {
+    setComp('comp-ws', wsOk ? '● Operational' : '● Unreachable', wsOk ? 'ok' : 'err');
+  });
+
+  drawSparkline();
+  $('last-checked').textContent = 'Updated ' + new Date().toLocaleTimeString();
+}
+
+function _updateHero(state, apiOk, turnDeg, latencyMs) {
+  const banner   = $('hero-banner');
+  const dot      = $('hero-dot');
+  const headline = $('hero-headline');
+  const sub      = $('hero-sub');
+
+  banner.className   = 'status-banner ' + state;
+  dot.className      = 'status-dot-big ' + state;
+
+  if (state === 'ok') {
+    headline.textContent = '● All systems operational';
+    sub.textContent      = 'API reachable · ' + latencyMs + 'ms response time';
+  } else if (state === 'warn') {
+    headline.textContent = '⚠ Partial degradation';
+    sub.textContent      = turnDeg
+      ? 'TURN relay degraded — direct P2P transfers still work'
+      : 'Some components are degraded';
+  } else {
+    headline.textContent = '✕ Service disrupted';
+    sub.textContent      = 'API server may be unreachable — try again shortly';
+  }
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+checkHealth();
+_checkTimer = setInterval(checkHealth, 60000);
+
+window.addEventListener('resize', drawSparkline);
+</script>
+</body>
+</html>

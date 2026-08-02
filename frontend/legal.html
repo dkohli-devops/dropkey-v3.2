@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>DropKey — Privacy Policy & Terms of Service</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #0a0a0f; --bg2: #111118; --surf: #16161f;
+      --brd: #2a2a3a; --brd2: #383850;
+      --accent: #00e5a0; --accent2: #00b8ff;
+      --text: #e8e8f0; --dim: #7a7a9a; --dimmer: #44445a;
+      --mono: "Space Mono", monospace; --sans: "Syne", sans-serif;
+      --r: 4px; --rl: 10px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans);
+           min-height: 100vh; display: flex; flex-direction: column; line-height: 1.75; }
+
+    header { padding: 20px 40px; border-bottom: 1px solid var(--brd);
+             display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-size: 1.3rem; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .logo-icon { color: var(--accent); }
+    .logo a { color: inherit; text-decoration: none; }
+
+    /* ── Nav tabs ── */
+    .tab-bar { display: flex; gap: 0; border-bottom: 1px solid var(--brd); background: var(--bg2); }
+    .tab-btn {
+      padding: 12px 28px; font-family: var(--mono); font-size: 0.75rem;
+      color: var(--dim); cursor: pointer; border: none; background: none;
+      border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
+      letter-spacing: 0.05em;
+    }
+    .tab-btn:hover  { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ── Content ── */
+    main { flex: 1; max-width: 800px; width: 100%; margin: 0 auto; padding: 44px 24px 60px; }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    /* ── Typography ── */
+    .legal-title {
+      font-size: 1.8rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px;
+    }
+    .legal-date {
+      font-family: var(--mono); font-size: 0.7rem; color: var(--dim); margin-bottom: 36px;
+    }
+
+    h2 {
+      font-size: 1.1rem; font-weight: 700; margin: 36px 0 10px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--brd);
+      color: var(--accent);
+    }
+    h2:first-of-type { margin-top: 0; }
+
+    p { font-size: 0.9rem; color: var(--dim); margin-bottom: 14px; }
+    p strong { color: var(--text); font-weight: 700; }
+
+    .highlight-box {
+      background: rgba(0,229,160,.06); border: 1px solid rgba(0,229,160,.2);
+      border-radius: var(--rl); padding: 16px 20px; margin-bottom: 20px;
+    }
+    .highlight-box p { margin-bottom: 0; color: var(--text); font-size: 0.9rem; }
+
+    ul.legal-list {
+      list-style: none; margin: 0 0 16px 0; padding: 0;
+    }
+    ul.legal-list li {
+      font-size: 0.88rem; color: var(--dim); padding: 5px 0 5px 18px;
+      position: relative; border-bottom: 1px solid var(--brd);
+    }
+    ul.legal-list li:last-child { border-bottom: none; }
+    ul.legal-list li::before {
+      content: "→"; position: absolute; left: 0; color: var(--accent); font-weight: 700;
+    }
+    ul.legal-list li strong { color: var(--text); }
+
+    .contact-block {
+      background: var(--surf); border: 1px solid var(--brd2);
+      border-radius: var(--rl); padding: 18px 22px; margin-top: 28px;
+    }
+    .contact-block p { margin-bottom: 6px; font-size: 0.85rem; }
+    .contact-block p:last-child { margin-bottom: 0; }
+
+    footer { text-align: center; padding: 18px; border-top: 1px solid var(--brd);
+             font-family: var(--mono); font-size: 0.6rem; color: var(--dimmer); }
+    footer a { color: var(--accent); text-decoration: none; }
+
+    @media (max-width: 500px) {
+      header { padding: 14px 16px; }
+      main { padding: 28px 14px; }
+      .tab-btn { padding: 10px 16px; }
+      .legal-title { font-size: 1.4rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="logo-icon">⬡</span>
+    <a href="/">DropKey</a>
+  </div>
+</header>
+
+<!-- Tab bar -->
+<div class="tab-bar">
+  <button class="tab-btn active" onclick="showTab('privacy')" id="tab-privacy">Privacy Policy</button>
+  <button class="tab-btn" onclick="showTab('terms')" id="tab-terms">Terms of Service</button>
+</div>
+
+<main>
+
+  <!-- ══ PRIVACY POLICY ══ -->
+  <div class="section active" id="section-privacy">
+    <h1 class="legal-title">Privacy Policy</h1>
+    <p class="legal-date">Last updated: April 2026 · Effective immediately</p>
+
+    <div class="highlight-box">
+      <p><strong>Short version:</strong> DropKey does not store any files, file names, or personal data beyond what is technically necessary for session routing. Your files are encrypted end-to-end and transmitted directly between devices. DropKey servers never see your file content.</p>
+    </div>
+
+    <h2>1. What we do not store</h2>
+    <p>DropKey is designed with zero data retention as a core principle. Specifically, we do <strong>not</strong> store, log, or retain:</p>
+    <ul class="legal-list">
+      <li><strong>File content</strong> — files are transferred peer-to-peer over WebRTC. The DropKey signaling server only relays the WebRTC handshake (SDP offer/answer and ICE candidates). File bytes never transit through our servers.</li>
+      <li><strong>File names or metadata</strong> — file names and sizes are transmitted directly between the sender and receiver over the encrypted peer-to-peer channel. The server does not receive this information.</li>
+      <li><strong>Encryption keys</strong> — ECDH key exchange happens directly between peers. The shared AES-256-GCM encryption key is never transmitted to or derivable by DropKey servers.</li>
+      <li><strong>Cookies or tracking data</strong> — we do not set cookies, use pixels, fingerprint browsers, or employ any analytics that identify individual users.</li>
+      <li><strong>Account information</strong> — DropKey has no user accounts, no registration, and no login for file transfer.</li>
+    </ul>
+
+    <h2>2. What we temporarily hold in memory</h2>
+    <p>To enable session routing, DropKey holds the following data <strong>in server memory only</strong> (never written to disk in plaintext, never sold or shared):</p>
+    <ul class="legal-list">
+      <li><strong>Session keys</strong> — 12-character one-time keys that exist for a maximum of 5 minutes or until the transfer completes, whichever comes first. They are automatically deleted when the session ends.</li>
+      <li><strong>WebRTC signaling messages</strong> — SDP offers, answers, and ICE candidates are relayed and immediately discarded. They are not stored after relay.</li>
+    </ul>
+
+    <h2>3. IP addresses and access logs</h2>
+    <p>For security, rate limiting, and abuse prevention, DropKey retains:</p>
+    <ul class="legal-list">
+      <li><strong>IP addresses</strong> — stored in server memory for rate limiting (max 5 minutes) and written to access logs retained for a maximum of <strong>30 days</strong> before automatic deletion.</li>
+      <li><strong>Security event logs</strong> — blocked file attempts, rate limit breaches, and other security events are logged with IP address and timestamp. These logs are retained for 30 days.</li>
+    </ul>
+    <p>IP address data is used exclusively for abuse prevention. It is <strong>never sold, shared with advertisers, or used for profiling</strong>.</p>
+
+    <h2>4. Encryption</h2>
+    <p>All file transfers are protected by:</p>
+    <ul class="legal-list">
+      <li><strong>ECDH key exchange</strong> — a unique shared secret is derived for each session. The server cannot compute this key.</li>
+      <li><strong>AES-256-GCM encryption</strong> — every file chunk is encrypted before leaving the sender's device.</li>
+      <li><strong>SHA-256 integrity verification</strong> — the receiver verifies the hash of every received file against the sender's original hash.</li>
+      <li><strong>TLS in transit</strong> — all connections to DropKey servers use TLS 1.2+.</li>
+    </ul>
+
+    <h2>5. Compliance — GDPR and India DPDPA 2023</h2>
+    <p>DropKey is designed to be <strong>compliant by architecture</strong>. Because we do not store personal data beyond temporary IP addresses used for security, most GDPR and DPDPA obligations do not apply to a typical transfer session.</p>
+    <ul class="legal-list">
+      <li><strong>Right to erasure (GDPR Art. 17 / DPDPA)</strong> — automatic. Session data is deleted within 5 minutes. IP logs are purged after 30 days.</li>
+      <li><strong>Data minimisation</strong> — we collect only what is technically necessary for the service to function.</li>
+      <li><strong>No cross-border transfers of personal data</strong> — IP addresses used for rate limiting are processed on the server they arrive at and are not transferred to third parties.</li>
+    </ul>
+    <p>If you have a specific GDPR or DPDPA compliance requirement, contact us at the address below to discuss your use case.</p>
+
+    <h2>6. Third-party services</h2>
+    <ul class="legal-list">
+      <li><strong>STUN servers</strong> — DropKey uses Google's public STUN servers (stun.l.google.com) to help establish peer connections. Your IP address is visible to these servers during connection negotiation. Google's privacy policy applies.</li>
+      <li><strong>TURN relay</strong> — if a direct peer connection cannot be established, traffic may be relayed through a TURN server. If using DropKey's hosted service, the TURN server is operated by DropKey and subject to this policy.</li>
+      <li><strong>No advertising networks</strong> — we do not integrate with any advertising or marketing platforms.</li>
+    </ul>
+
+    <h2>7. Changes to this policy</h2>
+    <p>If we make material changes to this policy, we will display a notice on DropKey for at least 30 days before the change takes effect. Continued use after that period constitutes acceptance of the updated policy.</p>
+
+    <div class="contact-block">
+      <p><strong>Privacy contact</strong></p>
+      <p>For privacy-related questions, data subject requests, or compliance enquiries, contact: <strong>privacy@[yourdomain.com]</strong></p>
+      <p style="color:var(--dimmer);font-size:0.78rem;">Replace [yourdomain.com] with your actual domain before publishing.</p>
+    </div>
+  </div>
+
+  <!-- ══ TERMS OF SERVICE ══ -->
+  <div class="section" id="section-terms">
+    <h1 class="legal-title">Terms of Service</h1>
+    <p class="legal-date">Last updated: April 2026 · Effective immediately</p>
+
+    <div class="highlight-box">
+      <p><strong>Short version:</strong> Use DropKey for lawful file transfers only. Do not use it to distribute malware, illegal content, or to harm others. We provide this service as-is and are not liable for transfer failures.</p>
+    </div>
+
+    <h2>1. Acceptance of terms</h2>
+    <p>By using DropKey (the "Service"), you agree to these Terms of Service. If you do not agree, do not use the Service. These terms apply to all users, including individuals and organisations.</p>
+
+    <h2>2. Acceptable use</h2>
+    <p>You may use DropKey only for lawful purposes. The following uses are <strong>strictly prohibited</strong>:</p>
+    <ul class="legal-list">
+      <li><strong>Malware and malicious software</strong> — transferring viruses, ransomware, trojans, spyware, or any software designed to damage or gain unauthorised access to systems.</li>
+      <li><strong>Child sexual abuse material (CSAM)</strong> — any content that sexually exploits minors. Such use will be reported to law enforcement.</li>
+      <li><strong>Stolen credentials and personal data</strong> — transferring passwords, credit card numbers, identity documents, or other personal data obtained without authorisation.</li>
+      <li><strong>Export-controlled materials</strong> — files subject to export control regulations (e.g., ITAR, EAR) where transfer would violate applicable law.</li>
+      <li><strong>Abuse of the service</strong> — automated scanning, enumeration of session keys, denial-of-service attacks, or any activity intended to degrade the service for others.</li>
+      <li><strong>Circumventing rate limits or security controls</strong> — using proxies, VPNs, or automated tools to bypass rate limiting or other security measures.</li>
+    </ul>
+
+    <h2>3. Service availability and no warranty</h2>
+    <p>DropKey is provided <strong>"as is" and "as available"</strong> without warranty of any kind, express or implied. We do not guarantee:</p>
+    <ul class="legal-list">
+      <li>Uninterrupted or error-free service availability.</li>
+      <li>That any particular transfer will complete successfully.</li>
+      <li>That the service will be available in all geographic regions or network environments.</li>
+    </ul>
+    <p>We strongly recommend keeping your own copies of important files. DropKey is a transfer tool, not a backup or storage service.</p>
+
+    <h2>4. Limitation of liability</h2>
+    <p>To the maximum extent permitted by applicable law, DropKey and its operators shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of (or inability to use) the Service, including loss of data, loss of profits, or business interruption, even if advised of the possibility of such damages.</p>
+    <p>Our total liability for any claim arising from these terms or the Service shall not exceed the amount you paid for the Service in the twelve months preceding the claim. If you have not paid anything, our liability is limited to INR 1,000 (or equivalent).</p>
+
+    <h2>5. Rate limits and automated abuse prevention</h2>
+    <p>To protect service quality for all users, DropKey automatically enforces rate limits on session key generation and WebSocket connections. IPs that exceed these limits will be temporarily blocked. Repeated or intentional abuse may result in permanent IP blocking and, where applicable, referral to law enforcement.</p>
+
+    <h2>6. Indemnification</h2>
+    <p>You agree to indemnify and hold harmless DropKey and its operators from any claims, damages, or expenses (including legal fees) arising from your violation of these terms or any applicable law.</p>
+
+    <h2>7. Governing law and jurisdiction</h2>
+    <p>These terms are governed by the laws of <strong>[Your Jurisdiction — e.g., India / Republic of India]</strong>. Any disputes shall be subject to the exclusive jurisdiction of the courts of <strong>[Your City, e.g., New Delhi]</strong>.</p>
+    <p style="font-family:var(--mono);font-size:0.72rem;color:var(--dimmer);">Replace the jurisdiction placeholders before publishing.</p>
+
+    <h2>8. Changes to these terms</h2>
+    <p>We reserve the right to modify these terms at any time. We will provide at least <strong>30 days' notice</strong> of material changes by displaying a prominent banner on the DropKey website. Your continued use of the Service after the effective date constitutes acceptance of the new terms.</p>
+
+    <h2>9. Contact</h2>
+    <div class="contact-block">
+      <p><strong>Legal enquiries</strong></p>
+      <p>For legal notices, compliance requests, or abuse reports: <strong>legal@[yourdomain.com]</strong></p>
+      <p>To report CSAM or other illegal content: <strong>abuse@[yourdomain.com]</strong></p>
+      <p style="color:var(--dimmer);font-size:0.78rem;">Replace [yourdomain.com] with your actual domain before publishing.</p>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <a href="/">DropKey</a> ·
+  <a href="/user">Server Status</a> ·
+  <a href="/status">Uptime</a>
+</footer>
+
+<script>
+function showTab(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('section-' + name).classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+// Support deep-linking: /legal#terms or /legal#privacy
+window.addEventListener('DOMContentLoaded', () => {
+  const hash = window.location.hash.replace('#', '');
+  if (hash === 'terms' || hash === 'privacy') showTab(hash);
+});
+</script>
+</body>
+</html>

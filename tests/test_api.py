@@ -41,14 +41,27 @@ from main import app   # noqa: E402 — must come after env setup
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """[STEP25] The in-process rate limiters are module-level state: without this, earlier tests use up the
+    allowance of later ones, and the result depends on the order the tests run in."""
+    import main as _m
+    _m._buckets.clear(); _m._session_status_lookups.clear()
+    yield
+    _m._buckets.clear(); _m._session_status_lookups.clear()
+
+
 @pytest_asyncio.fixture
 async def client():
-    """Async HTTP client wired directly to the FastAPI app (no real server)."""
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as c:
-        yield c
+    """Async HTTP client wired directly to the FastAPI app (no real server).
+    [STEP25] ASGITransport does not run the app's lifespan (startup: session store, metrics), so it is run here:
+    every test gets a freshly started app."""
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as c:
+            yield c
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -116,14 +129,19 @@ async def test_generate_key_rate_limit(client):
 # Metrics auth [C4]
 # ─────────────────────────────────────────────────────────────────────────────
 
-async def test_metrics_no_token_configured_returns_200(client):
+async def test_metrics_no_token_configured_is_closed(client):
     """
-    /metrics with no METRICS_TOKEN configured → HTTP 200 (open, rely on Nginx).
-    This reflects the default dev configuration.
+    [STEP21] /metrics with no METRICS_TOKEN configured → HTTP 403 (fail-closed),
+    with or without an Authorization header.
     """
-    os.environ.pop("METRICS_TOKEN", None)
-    resp = await client.get("/metrics")
-    assert resp.status_code == 200
+    from main import settings as s
+    original = s.METRICS_TOKEN
+    try:
+        s.METRICS_TOKEN = ""
+        assert (await client.get("/metrics")).status_code == 403
+        assert (await client.get("/metrics", headers={"Authorization": "Bearer "})).status_code == 403
+    finally:
+        s.METRICS_TOKEN = original
 
 
 async def test_metrics_requires_token_if_configured(client):
@@ -150,7 +168,13 @@ async def test_metrics_requires_token_if_configured(client):
 
 async def test_metrics_prometheus_format(client):
     """[E4] /metrics/prometheus returns Prometheus text-format content."""
-    resp = await client.get("/metrics/prometheus")
+    from main import settings as s
+    original = s.METRICS_TOKEN
+    s.METRICS_TOKEN = "test-prom-token-abc123"   # [STEP21] no token set = closed, so the test signs in
+    try:
+        resp = await client.get("/metrics/prometheus", headers={"Authorization": "Bearer test-prom-token-abc123"})
+    finally:
+        s.METRICS_TOKEN = original
     assert resp.status_code == 200
     assert "text/plain" in resp.headers["content-type"]
     body = resp.text
@@ -297,14 +321,13 @@ async def test_config_js_domain_from_cors(client):
 # ─────────────────────────────────────────────────────────────────────────────
 
 async def test_admin_ping_no_token_configured(client):
-    """GET /admin/ping with no METRICS_TOKEN set → HTTP 200 (open)."""
+    """[STEP21] GET /admin/ping with no METRICS_TOKEN set → HTTP 403 (fail-closed)."""
     from main import settings as s
     original = s.METRICS_TOKEN
     try:
         s.METRICS_TOKEN = ""
         resp = await client.get("/admin/ping")
-        assert resp.status_code == 200
-        assert resp.json()["authenticated"] is True
+        assert resp.status_code == 403
     finally:
         s.METRICS_TOKEN = original
 

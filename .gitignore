@@ -50,3 +50,7 @@ terraform/.terraform/
 terraform/*.tfstate
 terraform/*.tfstate.backup
 terraform/*.tfvars
+
+# [STEP25] backups written by the patch scripts (file.before-stepNN) and other leftovers
+*.before-*
+*.bak

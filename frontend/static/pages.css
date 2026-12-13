@@ -1,0 +1,114 @@
+/* DropKey — pages.css  [STEP20b] the Server status, Uptime and Privacy & Terms pages. Loaded after style.css, which holds the
+   colours, fonts, header, footer and buttons; this file only adds what these pages need. */
+
+.page-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:0.75rem 2rem; margin-bottom:1.5rem; }
+.page-head .page-title { margin-bottom:0.25rem; }
+.page-head .page-sub { margin-bottom:0; }
+.page-wide { max-width:var(--wrap); margin:0 auto; }
+.card-grid { display:grid; grid-template-columns:minmax(0, 1fr); gap:1.25rem; align-items:start; }
+@media (min-width:900px) { .card-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.card { background:var(--surf); border:1px solid var(--brd); border-radius:var(--rl); padding:1.5rem 1.625rem; display:flex; flex-direction:column; gap:0.875rem; min-width:0; }
+.card h2 { font-size:1.125rem; line-height:1.3; font-weight:800; letter-spacing:-0.01em; }
+.card .lead { font-size:0.9375rem; line-height:1.6; color:var(--dim); }
+.card-span { grid-column:1 / -1; }
+.muted { color:var(--dim); }
+.eyebrow { font:500 0.75rem/1.2 var(--mono); letter-spacing:0.1em; text-transform:uppercase; color:var(--accent-ink); }
+
+/* overall state (Server status and Uptime) */
+.state-banner { display:flex; align-items:center; gap:1rem; padding:1.125rem 1.25rem; border-radius:var(--rl); border:1px solid var(--brd); background:var(--surf2); }
+.state-banner.ok { background:var(--accent-soft); border-color:transparent; }
+.state-banner.warn { background:var(--warn-soft); border-color:var(--warn-brd); }
+.state-banner.err { background:var(--error-soft); border-color:var(--error-brd); }
+.state-dot { flex:none; width:0.875rem; height:0.875rem; border-radius:50%; background:var(--dimmer); }
+.state-banner.ok .state-dot { background:var(--accent); box-shadow:0 0 0 0.3rem rgba(15,118,110,.18); }
+.state-banner.warn .state-dot { background:var(--warn); }
+.state-banner.err .state-dot { background:var(--error); }
+.state-text { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:0.125rem; }
+.state-headline { font-size:1.0625rem; font-weight:800; color:var(--text); }
+.state-sub { font:500 0.8125rem/1.5 var(--mono); color:var(--body); }
+.state-time { flex:none; font:500 0.75rem/1.4 var(--mono); color:var(--dim); }
+
+/* number tiles */
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr)); gap:0.75rem; }
+.tile { padding:0.875rem 1rem; border-radius:0.75rem; background:var(--surf2); border:1px solid var(--brd); display:flex; flex-direction:column; gap:0.25rem; min-width:0; }
+.tile-val { font:600 1.25rem/1.2 var(--mono); color:var(--text); overflow-wrap:anywhere; }
+.tile-lbl { font:500 0.6875rem/1.3 var(--mono); letter-spacing:0.08em; text-transform:uppercase; color:var(--dim); }
+
+/* status pills */
+.pill { display:inline-flex; align-items:center; gap:0.375rem; padding:0.25rem 0.75rem; border-radius:999px; font:600 0.75rem/1.4 var(--mono);
+  background:var(--surf2); color:var(--dim); border:1px solid var(--brd); white-space:nowrap; }
+.pill::before { content:""; width:0.4375rem; height:0.4375rem; border-radius:50%; background:currentColor; }
+.pill.ok { background:var(--accent-soft); color:var(--accent-ink); border-color:transparent; }
+.pill.warn { background:var(--warn-soft); color:var(--warn); border-color:var(--warn-brd); }
+.pill.err { background:var(--error-soft); color:var(--error); border-color:var(--error-brd); }
+.pill.na::before { display:none; }
+
+/* rows: components, session details, test results */
+.rows { display:flex; flex-direction:column; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:0.75rem 1rem; flex-wrap:wrap; padding:0.8125rem 0; border-bottom:1px solid var(--line); font-size:0.9375rem; }
+.row:last-child { border-bottom:0; }
+.row > span:first-child { color:var(--body); }
+.row .val { font:600 0.875rem/1.4 var(--mono); color:var(--text); text-align:right; overflow-wrap:anywhere; }
+.val.ok { color:var(--accent-ink); }
+.val.warn { color:var(--warn); }
+.val.err { color:var(--error); }
+.result-box { padding:0.25rem 1rem; border-radius:0.75rem; background:var(--surf2); border:1px solid var(--brd); }
+.result-msg { padding:0.75rem 0; font-size:0.9375rem; color:var(--body); }
+.result-msg.err { color:var(--error); }
+
+/* key check */
+.check-row { display:flex; flex-wrap:wrap; gap:0.5rem; }
+.check-row .key-input { flex:1 1 13rem; }
+.btn-row { display:flex; flex-wrap:wrap; gap:0.5rem; }
+
+/* tips */
+.tips { list-style:none; display:flex; flex-direction:column; }
+.tips li { display:flex; gap:0.75rem; padding:0.75rem 0; border-bottom:1px solid var(--line); font-size:0.9375rem; line-height:1.6; color:var(--body); }
+.tips li:last-child { border-bottom:0; }
+.tips li::before { content:""; flex:none; width:0.375rem; height:0.375rem; margin-top:0.6rem; border-radius:50%; background:var(--accent); }
+
+/* response-time chart */
+.spark { display:flex; flex-direction:column; gap:0.5rem; }
+.spark canvas { display:block; width:100%; height:3.5rem; }
+
+/* Privacy & Terms: two tabs that are plain links (#privacy / #terms), no script */
+.tab-bar { display:inline-flex; gap:0.25rem; padding:0.25rem; border-radius:999px; background:var(--surf); border:1px solid var(--brd); margin-bottom:1.5rem; }
+.tab-btn { display:inline-flex; align-items:center; min-height:2.5rem; padding:0 1.125rem; border-radius:999px; color:var(--dim); font-size:0.875rem; font-weight:700; text-decoration:none; }
+.tab-btn:hover { color:var(--text); }
+#tab-privacy { background:var(--panel); color:#FFFFFF; }
+body:has(#terms:target) #tab-terms { background:var(--panel); color:#FFFFFF; }
+body:has(#terms:target) #tab-privacy { background:transparent; color:var(--dim); }
+:root[data-theme="dark"] #tab-privacy, :root[data-theme="dark"] body:has(#terms:target) #tab-terms { background:var(--accent); color:var(--on-accent); }
+:root[data-theme="dark"] body:has(#terms:target) #tab-privacy { background:transparent; color:var(--dim); }
+.section { display:none; }
+#privacy { display:block; }
+#terms:target { display:block; }
+#terms:target ~ #privacy { display:none; }   /* Terms comes first in the file so this works without :has() */
+.legal-card { background:var(--surf); border:1px solid var(--brd); border-radius:var(--rl); padding:2rem 2.25rem; scroll-margin-top:1rem; }
+.legal-title { font-size:2rem; line-height:1.15; font-weight:800; letter-spacing:-0.03em; margin-bottom:0.375rem; }
+.legal-date { font:500 0.8125rem/1.4 var(--mono); color:var(--dim); margin-bottom:1.75rem; }
+.legal-card h2 { font-size:1.1875rem; line-height:1.35; font-weight:800; letter-spacing:-0.01em; color:var(--text); margin:2rem 0 0.625rem; }
+.legal-card p { font-size:0.9375rem; line-height:1.7; color:var(--body); margin-bottom:0.875rem; }
+.legal-card p strong, .legal-card li strong { color:var(--text); }
+.legal-card a { color:var(--accent-ink); font-weight:700; text-decoration:none; }
+.legal-card a:hover { text-decoration:underline; }
+.small-note { font:500 0.8125rem/1.6 var(--mono); color:var(--dim); }
+.highlight-box { padding:1rem 1.25rem; border-radius:0.75rem; background:var(--accent-soft); margin-bottom:0.5rem; }
+.highlight-box p { margin:0; color:var(--text); }
+ul.legal-list { list-style:none; margin:0 0 1rem; padding:0; display:flex; flex-direction:column; }
+ul.legal-list li { position:relative; padding:0.625rem 0 0.625rem 1.25rem; border-bottom:1px solid var(--line); font-size:0.9375rem; line-height:1.65; color:var(--body); }
+ul.legal-list li:last-child { border-bottom:0; }
+ul.legal-list li::before { content:""; position:absolute; left:0; top:1.25rem; width:0.375rem; height:0.375rem; border-radius:50%; background:var(--accent); }
+.contact-block { margin-top:1.75rem; padding:1.125rem 1.375rem; border-radius:0.75rem; background:var(--surf2); border:1px solid var(--brd); }
+.contact-block p { margin-bottom:0.25rem; }
+.contact-block p:last-child { margin-bottom:0; }
+
+@media (max-width:720px) {
+  .card { padding:1.25rem 1.125rem; }
+  .legal-card { padding:1.5rem 1.125rem; }
+  .legal-title { font-size:1.625rem; }
+  .tab-bar { display:flex; }
+  .tab-btn { flex:1 1 auto; justify-content:center; }
+  .state-banner { flex-wrap:wrap; }
+  .state-time { flex-basis:100%; padding-left:1.875rem; }
+}

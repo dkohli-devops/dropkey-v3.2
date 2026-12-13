@@ -31,10 +31,17 @@
  */
 const Optimizer = (() => {
 
+  // [STEP7b] Compression builds the whole compressed copy in memory and the receiver unpacks it in memory, so it is
+  // only used up to this size. Bigger files go as they are (and need no memory on either side).
+  const MAX_GZIP = 64 * 1024 * 1024;
+  // [STEP7b] Re-encoding images (PNG/JPEG → lossy JPEG/WebP, scaled to 2400 px) silently changed the user's files and
+  // the "verified" hash was of the changed copy. A file transfer tool should deliver the original bytes.
+  const LOSSY_IMAGES = false;
+
   // ── Network ───────────────────────────────────────────────────────────────
 
   const Q = { EXCELLENT: "excellent", GOOD: "good", FAIR: "fair", POOR: "poor" };
-  const CHUNK = { excellent: 256*1024, good: 128*1024, fair: 64*1024, poor: 16*1024 };
+  const CHUNK = { excellent: 128*1024, good: 128*1024, fair: 64*1024, poor: 16*1024 };
 
   async function detectNetwork(backendBase) {
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -79,38 +86,35 @@ const Optimizer = (() => {
     { sig: [0x23,0x21],                     offset: 0, name: "Shell script (#!)" },
     { sig: [0x4C,0x00,0x00,0x00],           offset: 0, name: "Windows LNK" },
   ];
-  const BLOCKED_EXT = new Set([
+  // [STEP24] Programs are no longer refused here. Refusing them only stopped honest users: a zip or a new name gets any
+  // file past a check on the sending side. The RECEIVING page warns before such a file is opened; here they are only flagged.
+  const PROGRAM_EXT = new Set([
     "exe","bat","cmd","com","msi","scr","pif","vbs","vbe","jse",
     "wsf","wsh","ps1","ps2","psm1","sh","bash","zsh","fish",
     "dll","sys","drv","ocx","cpl","jar","dmg","pkg","deb","rpm"
   ]);
+
+  // what kind of program the first bytes say, or "" (used on both sides: the receiver checks what it got)
+  function programKind(hdr) {
+    for (const { sig, offset, name } of MAGIC) if (sig.every((b, i) => hdr[offset + i] === b)) return name;
+    return "";
+  }
 
   async function screenFile(file) {
     const name  = file.name || "";
     const parts = name.toLowerCase().split(".");
     const ext   = parts[parts.length - 1];
 
-    if (BLOCKED_EXT.has(ext))
-      return { safe: false, reason: `".${ext}" files are not permitted` };
-    if (parts.length >= 3 && BLOCKED_EXT.has(parts[parts.length - 2]))
-      return { safe: false, reason: `Suspicious double extension in "${name}"` };
     if (file.size === 0)
       return { safe: false, reason: "File is empty" };
     if (file.size > 10 * 1024 * 1024 * 1024)
       return { safe: false, reason: "File exceeds 10 GB limit" };
 
-    // Magic byte check
-    try {
-      const buf = await file.slice(0, 16).arrayBuffer();
-      const hdr = new Uint8Array(buf);
-      for (const { sig, offset, name: sigName } of MAGIC) {
-        if (sig.every((b, i) => hdr[offset + i] === b)) {
-          return { safe: false, reason: `File appears to be an executable (${sigName})` };
-        }
-      }
-    } catch { /* ignore read errors */ }
-
-    return { safe: true, reason: "" };
+    let program = PROGRAM_EXT.has(ext) ? "." + ext : "";
+    if (!program) {
+      try { program = programKind(new Uint8Array(await file.slice(0, 16).arrayBuffer())); } catch { /* ignore read errors */ }
+    }
+    return { safe: true, reason: "", program };
   }
 
   // ── MIME sniffing ──────────────────────────────────────────────────────────
@@ -206,7 +210,7 @@ const Optimizer = (() => {
     const decisions = [];
     let blob = file;
 
-    if (mime.startsWith("image/") && mime !== "image/gif" && mime !== "image/svg+xml") {
+    if (LOSSY_IMAGES && mime.startsWith("image/") && mime !== "image/gif" && mime !== "image/svg+xml") {
       const isTransparentPng = mime === "image/png" && await pngHasAlpha(file);
       if (isTransparentPng && _webpSupported()) {
         try {
@@ -224,7 +228,7 @@ const Optimizer = (() => {
       }
     } else if (
       (mime.startsWith("text/") || ["json","xml","csv","yaml","yml","md","log","txt","html","css","js","ts"].includes(ext))
-      && size > 1024 && typeof CompressionStream !== "undefined"
+      && size > 1024 && size <= MAX_GZIP && typeof CompressionStream !== "undefined"
     ) {
       try {
         const c = await _gzip(file);
@@ -232,13 +236,15 @@ const Optimizer = (() => {
         else decisions.push("📝 Text gzip skipped (minimal gain)");
       } catch { decisions.push("📝 Text sent as-is"); }
     } else if (
-      !ALREADY_COMPRESSED.has(ext) && size > 5e6 && typeof CompressionStream !== "undefined"
+      !ALREADY_COMPRESSED.has(ext) && !mime.startsWith("image/") && size > 5e6 && size <= MAX_GZIP && typeof CompressionStream !== "undefined"
     ) {
       try {
         const c = await _gzip(file);
         if (c.size < size * 0.85) { blob = c; decisions.push(`📦 Gzip ${_pct(size,c.size)}`); }
         else decisions.push("📦 Gzip skipped (already compact)");
       } catch { decisions.push("📦 Gzip failed, sent as-is"); }
+    } else if (mime.startsWith("image/")) {
+      decisions.push(`🖼️ Image sent as-is, original quality (${_fmt(size)})`);
     } else if (ALREADY_COMPRESSED.has(ext) || mime.startsWith("video/") || mime.startsWith("audio/")) {
       decisions.push(`🗜️ Already compressed (${_fmt(size)})`);
     } else {
@@ -286,5 +292,5 @@ const Optimizer = (() => {
     return `~${Math.ceil(s/3600)}h`;
   }
 
-  return { detectNetwork, chunkSize, screenFile, sniffMime, optimize, Q, CHUNK };
+  return { detectNetwork, chunkSize, screenFile, programKind, sniffMime, optimize, Q, CHUNK };
 })();

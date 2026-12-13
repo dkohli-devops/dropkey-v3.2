@@ -1,0 +1,14 @@
+# [STEP15a] written by patch_step15a_compose_logging.py - limits Docker log size. Delete this file and run `docker compose up -d` to undo.
+services:
+  app:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  redis:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

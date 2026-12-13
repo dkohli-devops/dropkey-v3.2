@@ -24,6 +24,7 @@ NEW (v3.2 Enterprise):
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import deque
 from typing import Optional, Deque
@@ -46,6 +47,28 @@ _MSG_RATE_CLOSE_THRESHOLD = 300   # messages/second → close WS 4008
 # [P1] Ping/pong keepalive interval (seconds)
 _WS_PING_INTERVAL = 30
 
+# [STEP7c-1] per-device secret (random, 22-64 URL-safe characters). [STEP22a] Pages send it as the WebSocket
+# subprotocol "dk.sk.<secret>"; ?sk= in the URL is still read for tabs opened before Step 22a.
+_SK_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+def _peer_socket_gone(exc: BaseException) -> bool:
+    """[STEP9b] True when an exception only means that the other page's socket is already closed: it reloaded,
+    switched network or left, and the server's handler for that socket has not cleaned up yet. uvicorn / Starlette then
+    refuse the send with  "Unexpected ASGI message 'websocket.send', after sending 'websocket.close' ...".
+    The page's own handler clears the slot a moment later and the page links again, so this is routine - not a fault."""
+    if isinstance(exc, (WebSocketDisconnect, ConnectionResetError, BrokenPipeError)):
+        return True
+    if isinstance(exc, RuntimeError):
+        m = str(exc)
+        return "websocket.close" in m or "close message has been sent" in m
+    return False
+
+
+def _is_file_index(v) -> bool:
+    """[STEP12a] A file number as the pages send it: a small whole number. Anything else is ignored."""
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 100000
+
 
 class SignalingHandler:
     def __init__(self, sm: SessionManager, sec: SecurityLayer, settings: Settings):
@@ -53,7 +76,7 @@ class SignalingHandler:
         self._sec      = sec
         self._settings = settings
 
-    async def handle(self, ws: WebSocket, key: str, role: str, rid: str):
+    async def handle(self, ws: WebSocket, key: str, role: str, rid: str, sk=None):
         rlog = RequestAdapter(log, rid=rid, key=key)
 
         # ── 1. Validate session ────────────────────────────────────────────────
@@ -72,8 +95,17 @@ class SignalingHandler:
         connect_at = time.time()
 
         # ── 2. Register peer ───────────────────────────────────────────────────
+        # [STEP7c-1] The page's per-device secret. A malformed value counts as "no secret".
+        # [STEP22a] From the subprotocol (main.py passes it); ?sk= only for tabs opened before Step 22a.
+        if sk is None:
+            sk = ws.query_params.get("sk", "") if hasattr(ws, "query_params") else ""
+            if sk:
+                rlog.info("[STEP22a] page sent the secret the old way (?sk=); it was opened before Step 22a",
+                          extra={"event": "legacy_sk_query", "role": role})
+        if not _SK_RE.match(sk or ""):
+            sk = ""
         try:
-            ok, err = await self._sm.add_peer(key, role, ws)
+            ok, err = await self._sm.add_peer(key, role, ws, sk)
         except KeyAlreadyUsedError as e:
             # [OTK] One-time key already consumed by another receiver
             eid = make_error_id("KEY_ALREADY_USED", key[:4])
@@ -239,32 +271,14 @@ class SignalingHandler:
                 # ── Server-side processing ─────────────────────────────────────
 
                 if mtype == "file-manifest":
-                    files = data.get("files", [])
-                    ok, reason = self._sec.screen_manifest(files, key=key)
-                    if not ok:
-                        eid = make_error_id("FILE_BLOCKED", reason)
-                        SecurityLogger.file_blocked(key, str([f.get("name") for f in files]), reason)
-                        await self._send(ws, {
-                            "type": "error", "code": "FILE_BLOCKED",
-                            "message": reason, "error_id": eid,
-                        })
-                        tw = self._sm.get_peer(key, "receiver" if role=="sender" else "sender")
-                        if tw:
-                            await self._send(tw, {
-                                "type": "error", "code": "FILE_BLOCKED",
-                                "message": reason, "error_id": eid,
-                            })
-                        continue
-                    await self._sm.register_files(key, files)
-                    transfer_files = len(files)
-                    transfer_bytes = sum(f.get("size",0) for f in files)
-                    tlog.transfer_start(file_count=transfer_files, total_bytes=transfer_bytes)
+                    # [STEP12a] File names, sizes and types are for the other device only. Pages of older versions still announce
+                    # them: such a message is not screened, registered, logged or passed on. The server never keeps them.
+                    continue
 
                 elif mtype == "transfer-ack":
-                    fi, ci = data.get("file_index", 0), data.get("chunk_index", 0)
-                    await self._sm.ack_chunk(key, fi, ci)
+                    # [STEP12a] This only means "the session is in use" (it keeps the session for hours, see start_transfer).
+                    # Pages of older versions also put a file number and a chunk position here: they are not read, stored or logged.
                     await self._sm.start_transfer(key)
-                    tlog.chunk_ack(fi, ci)
                     if transfer_start is None:
                         transfer_start = time.time()
 
@@ -279,39 +293,49 @@ class SignalingHandler:
                         try:
                             await sender_ws.send_text(raw)
                         except Exception as e:
-                            rlog.warning(f"chunk-retry relay failed: {e}")
+                            if _peer_socket_gone(e):   # [STEP9b]
+                                rlog.info("chunk-retry not relayed: the sender's socket is already closed")
+                            else:
+                                rlog.warning(f"chunk-retry relay failed: {e}")
                     continue
 
                 elif mtype == "integrity-ok":
-                    fi   = data.get("file_index", 0)
-                    name = data.get("name", "")
-                    sha  = data.get("sha256", "")
-                    tlog.file_integrity_ok(fi, name, sha)
+                    # [STEP12a] Only "file number N arrived intact": the page no longer says which file (name, hash) and the server
+                    # does not know how many files there are, so the first delivered file closes the session's transfer: it is
+                    # counted once per session, without sizes. (This socket is the RECEIVER's: [STEP9b].)
+                    fi = data.get("file_index", 0)
+                    if not _is_file_index(fi):
+                        continue
+                    tlog.file_integrity_ok(fi)
+                    s_before = await self._sm.get_session(key)
+                    already_done = bool(s_before and s_before.state == TransferState.COMPLETED.value)
                     all_done = await self._sm.complete_file(key, fi)
-                    if all_done:
+                    if all_done and not already_done:
+                        s_done = await self._sm.get_session(key)
+                        t0 = (s_done.transfer_started_at if s_done else None) or transfer_start or time.time()
                         await self._sm.complete_transfer(key)
-                        duration_ms = (time.time() - (transfer_start or time.time())) * 1000
-                        get_metrics().record_transfer_complete(
-                            bytes_sent=transfer_bytes, duration_ms=duration_ms
-                        )
-                        tlog.transfer_complete(
-                            duration_s=duration_ms / 1000,
-                            bytes_transferred=transfer_bytes,
-                            file_count=transfer_files,
-                        )
-                        rlog.info("all files verified and delivered")
+                        duration_ms = max(0.0, (time.time() - t0) * 1000)
+                        get_metrics().record_transfer_complete(bytes_sent=0, duration_ms=duration_ms)
+                        tlog.transfer_complete(duration_s=duration_ms / 1000)
+                        rlog.info("a file was verified and delivered")
 
                 elif mtype == "integrity-fail":
-                    fi     = data.get("file_index", 0)
-                    name   = data.get("name", "")
-                    exp    = data.get("sha256_expected", "?")
-                    got    = data.get("sha256_got", "?")
-                    tlog.file_integrity_fail(fi, name, exp, got)
+                    # [STEP12a] no name, no hashes, no reason text: just that file number N failed
+                    fi = data.get("file_index", 0)
+                    tlog.file_integrity_fail(fi if _is_file_index(fi) else -1)
                     get_metrics().record_transfer_failed()
 
                 elif mtype == "bye":
                     target = "receiver" if role == "sender" else "sender"
                     tw = self._sm.get_peer(key, target)
+                    if data.get("end") is True:
+                        # [STEP13] "End session": this device wants the session gone, not just its own connection. The other device is
+                        # told, then the server forgets the key at once (a plain "bye" keeps the session so the device can come back).
+                        if tw:
+                            await self._send(tw, {"type": "session-ended", "role": role})
+                        await self._sm.end_session(key, target)
+                        rlog.info(f"session ended by the {role}")
+                        break
                     if tw:
                         await self._send(tw, {"type": "peer-disconnected", "role": role,
                                               "message": f"{role} disconnected"})
@@ -332,13 +356,20 @@ class SignalingHandler:
                     try:
                         await target_ws.send_text(raw)
                     except Exception as e:
-                        eid = make_error_id("RELAY_FAILED", target_role)
-                        rlog.warning(f"relay failed to {target_role}: {e}")
-                        await self._send(ws, {
-                            "type": "error", "code": "RELAY_FAILED",
-                            "message": f"{target_role} may have disconnected",
-                            "error_id": eid,
-                        })
+                        if _peer_socket_gone(e):
+                            # [STEP9b] The other page just reloaded / left: its own close is being handled right now and
+                            # it will link again. Nothing to warn about and nothing to tell this side (it gets
+                            # peer-disconnected and ready from the normal path).
+                            rlog.info(f"relay skipped: {target_role}'s socket is already closed ({mtype})",
+                                      extra={"event": "relay_skipped_peer_gone"})
+                        else:
+                            eid = make_error_id("RELAY_FAILED", target_role)
+                            rlog.warning(f"relay failed to {target_role}: {e}")
+                            await self._send(ws, {
+                                "type": "error", "code": "RELAY_FAILED",
+                                "message": f"{target_role} may have disconnected",
+                                "error_id": eid,
+                            })
                 else:
                     if mtype in ("offer", "ice-candidate", "file-manifest"):
                         await self._send(ws, {"type": "waiting",
@@ -351,7 +382,10 @@ class SignalingHandler:
             ConnectionLogger.peer_disconnected(rid, role, key)
             other_role = "receiver" if role == "sender" else "sender"
             other_ws   = self._sm.get_peer(key, other_role)
-            if other_ws:
+            # [STEP4] Only notify the other side if this socket is still the registered one.
+            # A stale socket closing after a reconnect must stay silent.
+            is_current = self._sm.get_peer(key, role) is ws
+            if is_current and other_ws:
                 try:
                     await self._send(other_ws, {
                         "type":    "peer-disconnected",
@@ -360,7 +394,7 @@ class SignalingHandler:
                     })
                 except Exception:
                     pass
-            await self._sm.remove_peer(key, role)
+            await self._sm.remove_peer(key, role, ws)
 
     async def _notify_both(self, key: str, msg: dict) -> None:
         for role in ("sender", "receiver"):
@@ -390,7 +424,10 @@ class SignalingHandler:
         except (WebSocketDisconnect, ConnectionResetError) as e:
             log.debug(f"send skipped (peer disconnected): {type(e).__name__}: {e}")
         except Exception as e:
-            log.warning(
-                f"send failed (unexpected): {type(e).__name__}: {e}",
-                extra={"event": "send_failed"},
-            )
+            if _peer_socket_gone(e):   # [STEP9b] same routine case as in the relay: the socket is already closed
+                log.debug(f"send skipped (socket already closed): {type(e).__name__}: {e}")
+            else:
+                log.warning(
+                    f"send failed (unexpected): {type(e).__name__}: {e}",
+                    extra={"event": "send_failed"},
+                )

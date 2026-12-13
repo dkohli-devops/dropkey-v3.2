@@ -296,18 +296,9 @@ class TransferLogger:
     def _e(self, **kwargs) -> dict:
         return {**self._extra_base, **kwargs}
 
-    def transfer_start(self, file_count: int, total_bytes: int) -> None:
-        self._log.info(
-            "transfer started",
-            extra=self._e(event="transfer_start", file_count=file_count, total_bytes=total_bytes),
-        )
-
-    def file_start(self, file_index: int, name: str, size: int, total_chunks: int) -> None:
-        self._log.info(
-            f"file start: {name}",
-            extra=self._e(event="file_start", file_index=file_index,
-                          fname=name, size=size, total_chunks=total_chunks),
-        )
+    def transfer_start(self) -> None:
+        # [STEP12a] no file names, counts or sizes: the server does not receive them
+        self._log.info("transfer started", extra=self._e(event="transfer_start"))
 
     def chunk_ack(self, file_index: int, chunk_index: int) -> None:
         if chunk_index % 100 == 0:
@@ -324,34 +315,25 @@ class TransferLogger:
                           chunk_index=chunk_index, reason=reason, error_id=eid),
         )
 
-    def file_integrity_ok(self, file_index: int, name: str, sha256: str) -> None:
+    def file_integrity_ok(self, file_index: int) -> None:
+        # [STEP12a] only the file NUMBER: no name, no hash
         self._log.info(
-            f"file integrity OK: {name}",
-            extra=self._e(event="file_integrity_ok", file_index=file_index,
-                          fname=name, file_sha256=sha256[:8]+"..."),
+            f"file {file_index} integrity OK",
+            extra=self._e(event="file_integrity_ok", file_index=file_index),
         )
 
-    def file_integrity_fail(self, file_index: int, name: str,
-                             expected: str, got: str) -> None:
-        eid = make_error_id("file_integrity_fail", name)
+    def file_integrity_fail(self, file_index: int) -> None:
+        eid = make_error_id("file_integrity_fail", str(file_index))
         self._log.error(
-            f"file integrity FAIL: {name}",
-            extra=self._e(event="file_integrity_fail", file_index=file_index,
-                          fname=name, sha256_expected=expected[:8]+"...",
-                          sha256_got=got[:8]+"...", error_id=eid),
+            f"file {file_index} integrity FAIL",
+            extra=self._e(event="file_integrity_fail", file_index=file_index, error_id=eid),
         )
 
-    def transfer_complete(self, duration_s: float, bytes_transferred: int,
-                          file_count: int) -> None:
+    def transfer_complete(self, duration_s: float) -> None:
+        # [STEP12a] no byte count, file count or throughput: the server does not receive sizes (this also retires "throughput_mbps")
         self._log.info(
             "transfer complete",
-            extra=self._e(event="transfer_complete",
-                          duration_s=round(duration_s, 3),
-                          bytes_transferred=bytes_transferred,
-                          file_count=file_count,
-                          throughput_mbps=round(
-                              bytes_transferred / max(duration_s, 0.001) / 1e6, 3
-                          )),
+            extra=self._e(event="transfer_complete", duration_s=round(duration_s, 3)),
         )
 
     def transfer_failed(self, reason: str) -> None:

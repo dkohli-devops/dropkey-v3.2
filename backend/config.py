@@ -255,9 +255,8 @@ class Settings:
 
         if not s.METRICS_TOKEN:
             log.warning(
-                "[C4] METRICS_TOKEN is not set — /metrics endpoint is not "
-                "token-protected at the application layer. "
-                "Relying on Nginx IP allowlist only."
+                "[STEP21] METRICS_TOKEN is not set — the metrics and admin "
+                "endpoints stay closed (403) until it is set."
             )
 
 

@@ -19,6 +19,8 @@ NEW (v3.2 Enterprise):
         Set ONE_TIME_KEY=false to allow legacy multi-use behaviour (testing only).
 """
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -85,6 +87,13 @@ class SessionData:
     # [OTK] One-time key: True after first receiver connects
     key_consumed: bool = False
 
+    # [STEP7c-1] SHA-256 of the per-device secret each side presented when it first connected. A device that comes back
+    # (screen off, network switch, frozen tab) proves it is the same one by presenting the same secret: nobody else can
+    # take its place, and the real one is no longer locked out by the one-time-key rule. Empty = nobody claimed it yet
+    # (clients that do not send a secret keep the previous behaviour).
+    sender_sk_hash:   str = ""
+    receiver_sk_hash: str = ""
+
     def is_expired(self) -> bool:
         return time.time() > self.expires_at
 
@@ -97,22 +106,8 @@ class SessionData:
             return {"file_index": idx, "chunk_index": self.files[idx].get("last_ack", 0)}
         return {"file_index": idx, "chunk_index": 0}
 
-    def register_file(self, i: int, name: str, size: int,
-                      total_chunks: int, sha256: str = "") -> None:
-        while len(self.files) <= i:
-            self.files.append({"file_index": len(self.files), "name": "", "size": 0,
-                                "total_chunks": 0, "last_ack": 0,
-                                "completed": False, "sha256": ""})
-        self.files[i].update({"file_index": i, "name": name, "size": size,
-                               "total_chunks": total_chunks, "sha256": sha256})
-
-    def ack_chunk(self, file_index: int, chunk_index: int) -> None:
-        if file_index < len(self.files):
-            self.files[file_index]["last_ack"] = chunk_index
-
     def complete_file(self, file_index: int) -> None:
-        if file_index < len(self.files):
-            self.files[file_index]["completed"] = True
+        # [STEP12a] The server no longer knows the files (names, sizes), only which file number was delivered last.
         self.current_file = file_index + 1
 
     def all_files_done(self) -> bool:
@@ -129,6 +124,8 @@ class SessionData:
             "sender_reconnects": self.sender_reconnects,
             "receiver_reconnects": self.receiver_reconnects,
             "key_consumed": self.key_consumed,   # [OTK]
+            "sender_sk_hash": self.sender_sk_hash,       # [STEP7c-1]
+            "receiver_sk_hash": self.receiver_sk_hash,   # [STEP7c-1]
         })
 
     @classmethod
@@ -138,13 +135,20 @@ class SessionData:
             key=d["key"], created_at=d["created_at"], expires_at=d["expires_at"],
             creator_ip=d.get("creator_ip", ""),
             state=d.get("state", TransferState.PENDING.value),
-            files=d.get("files", []), current_file=d.get("current_file", 0),
+            files=[], current_file=d.get("current_file", 0),   # [STEP12a] a file list stored by an older version is dropped here
             transfer_started_at=d.get("transfer_started_at"),
             transfer_completed_at=d.get("transfer_completed_at"),
             sender_reconnects=d.get("sender_reconnects", 0),
             receiver_reconnects=d.get("receiver_reconnects", 0),
             key_consumed=d.get("key_consumed", False),   # [OTK] safe default for old sessions
+            sender_sk_hash=d.get("sender_sk_hash", ""),        # [STEP7c-1]
+            receiver_sk_hash=d.get("receiver_sk_hash", ""),    # [STEP7c-1]
         )
+
+
+def _same_secret(owner_hash: str, presented_hash: str) -> bool:
+    """[STEP7c-1] Constant-time comparison of two SHA-256 hex digests; empty never matches."""
+    return bool(owner_hash) and bool(presented_hash) and hmac.compare_digest(owner_hash, presented_hash)
 
 
 # ── Key generation ─────────────────────────────────────────────────────────────
@@ -261,11 +265,18 @@ class _WsRegistry:
     def set(self, key: str, role: str, ws: WebSocket) -> None:
         self._r.setdefault(key, {"sender": None, "receiver": None})[role] = ws
 
-    def clear(self, key: str, role: str) -> None:
-        if key in self._r:
-            self._r[key][role] = None
-            if all(v is None for v in self._r[key].values()):
+    def clear(self, key: str, role: str, ws: Optional[WebSocket] = None) -> bool:
+        """[STEP4] Clear a slot. If ws is given, clear only when it is still the registered
+        socket, so a stale socket closing late cannot wipe out its replacement.
+        Returns True when the slot was cleared."""
+        slot = self._r.get(key)
+        if ws is not None and (slot is None or slot.get(role) is not ws):
+            return False
+        if slot is not None:
+            slot[role] = None
+            if all(v is None for v in slot.values()):
                 del self._r[key]
+        return True
 
     def both_present(self, key: str) -> bool:
         d = self._r.get(key, {})
@@ -386,7 +397,7 @@ class SessionManager:
             return None
         return s
 
-    async def add_peer(self, key: str, role: str, ws: WebSocket) -> Tuple[bool, str]:
+    async def add_peer(self, key: str, role: str, ws: WebSocket, sk: str = "") -> Tuple[bool, str]:
         """
         Register a peer WebSocket for a session.
 
@@ -402,7 +413,19 @@ class SessionManager:
         if not s:
             return False, "Invalid or expired key"
 
+        # [STEP7c-1] the secret this device presented (only its hash is ever stored or compared)
+        sk_hash = hashlib.sha256(sk.encode("utf-8")).hexdigest() if sk else ""
+
         if role == "sender":
+            if s.sender_sk_hash and not _same_secret(s.sender_sk_hash, sk_hash):
+                # Somebody who knows the key but is not the device that started this session.
+                log.warning(
+                    "[STEP7c-1] Blocked a second device from taking over the sender slot",
+                    extra={"key_prefix": key[:4] + "****", "event": "sender_takeover_blocked"},
+                )
+                return False, "This session already has a sender on another device."
+            if sk_hash and not s.sender_sk_hash:
+                s.sender_sk_hash = sk_hash
             if self._ws.get(key, "sender") is not None:
                 s.sender_reconnects += 1
                 log.info(f"sender reconnect key={key[:4]}**** #{s.sender_reconnects}")
@@ -412,9 +435,17 @@ class SessionManager:
             # role == "receiver"
             existing_receiver_ws = self._ws.get(key, "receiver")
 
+            # [STEP7c-1] Is this the receiver that consumed the key? Once a receiver has presented a secret, only the same
+            # secret counts (before: any socket arriving while the old one was still registered replaced it, and the
+            # real receiver was locked out as soon as its old socket had been cleaned up).
+            if s.receiver_sk_hash:
+                same_device = _same_secret(s.receiver_sk_hash, sk_hash)
+            else:
+                same_device = existing_receiver_ws is not None      # clients without a secret: the previous rule
+
             # [OTK] Check one-time key enforcement
             if self._s.ONE_TIME_KEY:
-                is_reconnect = existing_receiver_ws is not None
+                is_reconnect = same_device
                 if s.key_consumed and not is_reconnect:
                     # Key already consumed by a different receiver — block
                     log.warning(
@@ -434,7 +465,7 @@ class SessionManager:
                         "This key has already been used. Ask the sender to generate a new key."
                     )
 
-            if existing_receiver_ws is not None:
+            if existing_receiver_ws is not None or (s.receiver_sk_hash and same_device):
                 # Legitimate reconnect
                 s.receiver_reconnects += 1
                 log.info(f"receiver reconnect key={key[:4]}**** #{s.receiver_reconnects}")
@@ -446,8 +477,15 @@ class SessionManager:
                         "[OTK] Key consumed by receiver",
                         extra={"key_prefix": key[:4] + "****", "event": "key_consumed"},
                     )
+                if sk_hash and not s.receiver_sk_hash:
+                    s.receiver_sk_hash = sk_hash      # [STEP7c-1] this device is now "the receiver"
 
+        old_ws = self._ws.get(key, role)
         self._ws.set(key, role, ws)
+        if old_ws is not None and old_ws is not ws:
+            # [STEP7c-1] the same device is back on a new socket: the old one is dead or about to be — close it quietly
+            # (its handler sees it is no longer the registered socket and stays silent, see [STEP4])
+            asyncio.ensure_future(self._close_quiet(old_ws))
 
         if self._ws.both_present(key):
             s.state = TransferState.ACTIVE.value
@@ -456,9 +494,20 @@ class SessionManager:
         await self._store.save(s)
         return True, ""
 
-    async def remove_peer(self, key: str, role: str) -> None:
+    @staticmethod
+    async def _close_quiet(ws: WebSocket) -> None:
+        try:
+            await ws.close(code=4005)     # 4005 = replaced by a newer connection of the same device
+        except Exception:
+            pass
+
+    async def remove_peer(self, key: str, role: str, ws: Optional[WebSocket] = None) -> None:
         s = await self._store.get(key) if self._store else None
-        self._ws.clear(key, role)
+        if not self._ws.clear(key, role, ws):
+            # [STEP4] A newer socket already replaced this one. A late close of the stale
+            # socket must not touch the live registration or the session state.
+            log.info(f"stale {role} socket closed, ignored key={key[:4]}****")
+            return
 
         if s is None:
             return
@@ -472,14 +521,39 @@ class SessionManager:
         if s.state == TransferState.TRANSFER.value:
             log.info(f"transfer interrupted, keeping session key={key[:4]}****")
             return
-        if s.state == TransferState.COMPLETED.value:
-            self._total_completed += 1
 
-        await self._store.delete(key)
-        log.info(f"session closed key={key[:4]}**** state={s.state}")
+        if s.state == TransferState.COMPLETED.value:
+            # [STEP9b] complete_transfer() already counted this session; counting it again here doubled the number
+            await self._store.delete(key)
+            log.info(f"session closed key={key[:4]}**** state={s.state}")
+            return
+
+        # [STEP4] Nobody is connected but the transfer never finished (typically a phone
+        # that switched apps or lost network while the key was still waiting). Keep the
+        # session until its TTL so the client can reconnect; the store expires it by itself.
+        if s.state != TransferState.WAITING.value:
+            s.state = TransferState.WAITING.value
+            await self._store.save(s)
+        log.info(f"no peers connected, keeping session until TTL key={key[:4]}**** state={s.state}")
 
     def get_peer(self, key: str, role: str) -> Optional[WebSocket]:
         return self._ws.get(key, role)
+
+    async def end_session(self, key: str, other_role: str) -> None:
+        """[STEP13] One device ended the session on purpose ("End session", Back, idle or time limit in its page): the key stops
+        working now. The record is deleted (a reconnect or a second device gets "key not found"), and the other device's socket is
+        released and closed with code 4010 (its page was already sent "session-ended"). The caller's own socket is closed by the
+        caller: its remove_peer() finds no session and has nothing left to do."""
+        ow = self._ws.get(key, other_role)
+        if self._store:
+            await self._store.delete(key)
+        if ow is not None:
+            self._ws.clear(key, other_role, ow)
+            try:
+                await ow.close(code=4010)     # 4010 = the other device ended the session
+            except Exception:
+                pass
+        log.info(f"session ended on purpose, key forgotten key={key[:4]}****")
 
     # ── Transfer state mutations ───────────────────────────────────────────────
 
@@ -501,29 +575,17 @@ class SessionManager:
             self._total_completed += 1
             await self._store.save(s)
 
-    async def register_files(self, key: str, files: list) -> None:
-        s = await self.get_session(key)
-        if not s:
-            return
-        for i, f in enumerate(files):
-            s.register_file(i, f.get("name",""), f.get("size",0),
-                             f.get("totalChunks",0), f.get("sha256",""))
-        await self._store.save(s)
-
-    async def ack_chunk(self, key: str, file_index: int, chunk_index: int) -> None:
-        s = await self.get_session(key)
-        if s:
-            s.ack_chunk(file_index, chunk_index)
-            await self._store.save(s)
-
     async def complete_file(self, key: str, file_index: int) -> bool:
+        """[STEP12a] Records that file number `file_index` was delivered. Returns True when this is the first delivery in
+        this session: the server does not know how many files there are, so that one closes the session's transfer (the
+        caller counts it once). Later deliveries in a session that is already COMPLETED return False."""
         s = await self.get_session(key)
         if not s:
             return False
+        first = s.state != TransferState.COMPLETED.value
         s.complete_file(file_index)
-        done = s.all_files_done()
         await self._store.save(s)
-        return done
+        return first
 
     # ── Stats ──────────────────────────────────────────────────────────────────
 

@@ -8,6 +8,8 @@ SECURITY FIXES (v3.2):
   [H-2]  /admin/logs SSE rate-limited to 5 requests/IP/min.
 """
 import asyncio
+import hashlib   # [STEP21]
+import hmac      # [STEP21]
 import ipaddress
 import logging
 import platform
@@ -68,8 +70,8 @@ if not settings.CORS_ORIGINS_RAW:
 
 if not settings.METRICS_TOKEN:
     log.warning(
-        "[C4] METRICS_TOKEN is not set — /metrics endpoint has no token-based "
-        "authentication at the application layer. Relying on Nginx IP allowlist only."
+        "[STEP21] METRICS_TOKEN is not set — /metrics, /metrics/prometheus, /admin/ping and "
+        "/admin/logs answer 403 to everyone until it is set (fail-closed)."
     )
 
 _QUANTILE_MAP = {"p50": "0.5", "p95": "0.95", "p99": "0.99"}
@@ -462,16 +464,30 @@ def _ip(req) -> str:
     return client_host
 
 
+def _bearer_ok(auth_header: str) -> bool:
+    """[STEP21] True only for "Bearer <METRICS_TOKEN>".
+    - fail-closed: an empty METRICS_TOKEN matches nothing (it used to let everyone in);
+    - constant-time: both sides are hashed to the same length and compared with
+      hmac.compare_digest, so the answer time says nothing about how much of a guess was right."""
+    expected = settings.METRICS_TOKEN or ""
+    if not expected or not auth_header.startswith("Bearer "):
+        return False
+    given = auth_header[len("Bearer "):]
+    return hmac.compare_digest(hashlib.sha256(given.encode("utf-8", "surrogatepass")).digest(),
+                               hashlib.sha256(expected.encode("utf-8", "surrogatepass")).digest())
+
+
 def _check_metrics_auth(request: Request) -> None:
-    if not settings.METRICS_TOKEN:
-        return
     auth = request.headers.get("Authorization", "")
+    if not settings.METRICS_TOKEN:   # [STEP21] fail-closed (same answer as a wrong token)
+        log.warning("[STEP21] /metrics or /admin access denied — METRICS_TOKEN is not set on the server",
+                    extra={"event": "metrics_auth_denied"})
+        raise HTTPException(status_code=403, detail="Metrics access requires Bearer token")
     if not auth.startswith("Bearer "):
         log.warning("[C4] /metrics access denied — missing Bearer token",
                     extra={"event": "metrics_auth_denied"})
         raise HTTPException(status_code=403, detail="Metrics access requires Bearer token")
-    token = auth[len("Bearer "):]
-    if token != settings.METRICS_TOKEN:
+    if not _bearer_ok(auth):
         log.warning("[C4] /metrics access denied — wrong Bearer token",
                     extra={"event": "metrics_auth_denied"})
         raise HTTPException(status_code=403, detail="Invalid metrics token")
@@ -577,7 +593,7 @@ async def metrics_prometheus(request: Request):
     _add("dropkey_transfer_success_total",  "Total successful transfers", "counter", snap.get("transfer_success_total", 0))
     _add("dropkey_transfer_failure_total",  "Total failed transfers",     "counter", snap.get("transfer_failure_total", 0))
     _add("dropkey_chunk_retry_total",       "Total chunk retries",        "counter", snap.get("chunk_retry_total", 0))
-    _add("dropkey_bytes_transferred_total", "Total bytes transferred",    "counter", snap.get("bytes_transferred_total", 0))
+    _add("dropkey_bytes_transferred_total", "Always 0: files go device to device, the server never sees their size", "counter", snap.get("bytes_transferred_total", 0))   # [STEP23]
     _add("dropkey_session_created_total",   "Total sessions created",     "counter", snap.get("session_created_total", 0))
     _add("dropkey_session_expired_total",   "Total sessions expired",     "counter", snap.get("session_expired_total", 0))
     _add("dropkey_active_sessions",         "Active sessions",            "gauge",   snap.get("active_sessions", 0))
@@ -587,7 +603,7 @@ async def metrics_prometheus(request: Request):
     for pct in ("p50", "p95", "p99"):
         val = lat.get(pct)
         if val is not None:
-            _add("dropkey_transfer_latency_ms", "Transfer latency percentiles (ms)", "gauge",
+            _add("dropkey_transfer_latency_ms", "Rough ms from the first session-in-use signal to the first verified file", "gauge",   # [STEP23]
                  val, labels={"quantile": _QUANTILE_MAP.get(pct, pct)})
 
     return Response(
@@ -697,11 +713,17 @@ async def ws_endpoint(websocket: WebSocket, key: str, role: str):
         return
     rid = str(uuid.uuid4())[:8]
     set_request_id(rid)
-    await websocket.accept()
+    # [STEP22a] The page sends its per-device secret as a WebSocket subprotocol ("dk.sk.<secret>", next to "dk.v1")
+    # instead of ?sk= in the URL: URLs end up in access logs and browser tools, this header does not. The server
+    # picks "dk.v1" (a browser drops the socket if the server picks none of the offered names, and the secret must
+    # never be echoed back). Pages that offer nothing (older tabs, the status probe) are accepted as before.
+    offered  = [p for p in (websocket.scope.get("subprotocols") or []) if isinstance(p, str)]
+    sk_proto = next((p[len("dk.sk."):] for p in offered if p.startswith("dk.sk.")), None)
+    await websocket.accept(subprotocol="dk.v1" if "dk.v1" in offered else None)
     log.info("WebSocket accepted", extra={"rid": rid, "role": role,
                                           "key": key[:4]+"****", "ip": ip})
     try:
-        await signaling.handle(websocket, key, role, rid)
+        await signaling.handle(websocket, key, role, rid, sk=sk_proto)   # [STEP22a]
     except WebSocketDisconnect as e:
         log.info("WebSocket disconnected", extra={"rid": rid, "code": e.code})
     except Exception as e:
@@ -760,18 +782,13 @@ async def admin_logs(request: Request):
         raise HTTPException(status_code=429, detail="Too many requests.")
 
     # [C-4] Bearer-only auth — ?token= query param is no longer accepted
-    if settings.METRICS_TOKEN:
-        auth_header = request.headers.get("Authorization", "")
-        bearer_ok = (
-            auth_header.startswith("Bearer ")
-            and auth_header[len("Bearer "):] == settings.METRICS_TOKEN
+    # [STEP21] always checked (no token set = closed), constant-time compare
+    if not _bearer_ok(request.headers.get("Authorization", "")):
+        log.warning(
+            "[C-4] /admin/logs access denied — missing or invalid Bearer token",
+            extra={"event": "sse_auth_denied", "ip": ip},
         )
-        if not bearer_ok:
-            log.warning(
-                "[C-4] /admin/logs access denied — missing or invalid Bearer token",
-                extra={"event": "sse_auth_denied", "ip": ip},
-            )
-            raise HTTPException(status_code=403, detail="Invalid or missing Bearer token")
+        raise HTTPException(status_code=403, detail="Invalid or missing Bearer token")
 
     from fastapi.responses import StreamingResponse
     q: asyncio.Queue = asyncio.Queue(maxsize=200)

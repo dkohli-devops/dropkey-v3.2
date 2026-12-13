@@ -4,22 +4,25 @@
   <meta name="author" content="Deepak Kumar">
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-  <title>DropKey v3 — Secure Global P2P Transfer</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
-  <!-- QR code generation -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <!-- QR code scanning -->
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <!-- [STEP14b] Page security policy: the browser runs only scripts, loads only styles, fonts and images that come from this site, and
+       opens connections only to this site (plus WebSocket). Inline scripts and inline styles are refused. It must stay ABOVE every
+       script and stylesheet tag (it only governs what comes after it). frame-ancestors cannot be set from a <meta> tag; the
+       X-Frame-Options header from nginx covers that. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
+  <title>DropKey v3 — Encrypted P2P File Transfer</title>
+  <!-- [STEP14] QR code generation: served from this site (static/vendor/), no CDN. The QR scanner (jsQR, static/vendor/jsQR.js) is
+       loaded by app.js only when someone taps "Scan QR". The fonts are self-hosted too (static/fonts/, see style.css). -->
+  <script src="static/vendor/qrcode.min.js?v=1.0.0"></script>
   <!-- Runtime config injection: sets window.__DROPKEY_CONFIG__ from backend CORS_ORIGINS -->
   <script src="/config.js"></script>
-  <link rel="stylesheet" href="static/style.css"/>
+  <meta name="theme-color" content="#F2F5F8"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+  <script src="static/theme.js?v=4"></script>
+  <link rel="stylesheet" href="static/style.css?v=16"/>
 </head>
 <body>
-
-<div class="bg-grid" aria-hidden="true"></div>
-<div class="bg-glow" aria-hidden="true"></div>
 
 <!-- ── Reconnect Banner (UPGRADED: detailed feedback) ── -->
 <div id="reconnect-banner" class="reconnect-banner hidden">
@@ -39,62 +42,146 @@
 <!-- ── Toast ── -->
 <div id="toast" class="toast hidden" role="alert" aria-live="assertive"></div>
 
-<!-- ── QR Scanner ── -->
-<div id="qr-scan-wrap" class="modal-overlay hidden">
-  <div class="modal">
-    <h3>Scan QR Code</h3>
-    <video id="qr-video" playsinline></video>
-    <button class="btn-secondary" onclick="App.scanQR()">Cancel</button>
+<!-- ── QR Scanner (full screen) [STEP7e-1] ── -->
+<div id="qr-scan-wrap" class="scan-screen hidden" role="dialog" aria-modal="true" aria-label="Scan QR code">
+  <video id="qr-video" playsinline muted autoplay></video>
+  <div class="scan-mask" aria-hidden="true"><div class="scan-frame"></div></div>
+  <div class="scan-top">
+    <span class="scan-title">Scan QR code</span>
+    <button type="button" class="scan-close" id="scan-close" aria-label="Close scanner">✕</button>
+  </div>
+  <div class="scan-bottom">
+    <p id="scan-msg" class="scan-msg">Point the camera at the sender's QR code</p>
+    <button type="button" class="btn-secondary scan-manual" id="scan-manual">Type the key instead</button>
   </div>
 </div>
 
-<header>
-  <div class="logo">
-    <span class="logo-icon">⬡</span>
-    <span class="logo-text">DropKey</span>
-    <span class="version-tag">v3</span>
+<!-- ── QR full screen (sender) [STEP7e-1] ── -->
+<div id="qr-full-wrap" class="qr-full hidden" role="dialog" aria-modal="true" aria-label="QR code">
+  <button type="button" class="scan-close qr-full-close" id="qr-full-close" aria-label="Close">✕</button>
+  <div class="qr-full-card"><div id="qr-full-canvas"></div></div>
+  <div id="qr-full-key" class="qr-full-key"></div>
+  <p class="qr-full-hint">On the other device scan this with DropKey (Receive files → Scan QR) or with the phone's camera app.</p>
+</div>
+
+<!-- ── Key owner: Accept / Decline files the other device wants to send [STEP7d] ── -->
+<div id="offer-wrap" class="approve hidden" role="alertdialog" aria-modal="true" aria-labelledby="offer-title" aria-describedby="offer-desc">
+  <div class="approve-card">
+    <h2 id="offer-title">The other device wants to send you files</h2>
+    <p id="offer-desc"></p>
+    <div class="approve-dev"><small>From (as reported by the other side)</small><strong id="offer-label">—</strong></div>
+    <ul id="offer-list" class="offer-list"></ul>
+    <div class="approve-actions">
+      <button type="button" id="offer-decline" class="btn-deny">Decline</button>
+      <button type="button" id="offer-accept" class="btn-primary">Accept</button>
+    </div>
   </div>
+</div>
+
+<!-- ── Sender: Allow / Deny [STEP7e-2] ── -->
+<div id="approve-wrap" class="approve hidden" role="alertdialog" aria-modal="true" aria-labelledby="approve-title" aria-describedby="approve-desc">
+  <div class="approve-card">
+    <h2 id="approve-title">Someone entered your key</h2>
+    <p id="approve-desc"></p>
+    <div class="approve-dev"><small>Device (as reported by the other side)</small><strong id="approve-label">—</strong></div>
+    <div class="approve-actions">
+      <button type="button" id="approve-deny" class="btn-deny">Deny</button>
+      <button type="button" id="approve-allow" class="btn-primary">Allow</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── [STEP13] End this session? / Still there? ── -->
+<div id="sess-wrap" class="approve hidden" role="alertdialog" aria-modal="true" aria-labelledby="sess-title" aria-describedby="sess-desc">
+  <div class="approve-card">
+    <h2 id="sess-title">End this session?</h2>
+    <p id="sess-desc"></p>
+    <div class="approve-actions">
+      <button type="button" id="sess-end" class="btn-deny">End session</button>
+      <button type="button" id="sess-keep" class="btn-primary">Keep open</button>
+    </div>
+  </div>
+</div>
+
+<div class="app">   <!-- [STEP20a] one header bar: logo, pages, badges, theme. On phones the pages become buttons under the logo. -->
+<div class="app-main">
+
+<header class="site-head">
+ <div class="head-in">
+  <a class="brand" href="#/transfer" aria-label="DropKey - Transfer"><span class="logo-icon"><svg viewBox="0 0 120 120" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M60 6 C60 6 20 50 20 78 A40 40 0 0 0 100 78 C100 50 60 6 60 6 Z M60 60 a12 12 0 0 1 6.4 22 L70 100 H50 L53.6 82 A12 12 0 0 1 60 60 Z"/></svg></span><span>DropKey</span></a>
+  <nav class="main-nav" aria-label="Pages">
+    <a class="nav-item" href="#/transfer" data-route="transfer"><span>Transfer</span><span class="nav-dot" id="nav-live" role="img" aria-label="A session is open" title="A session is open - go to Transfer to see it"></span></a>
+    <a class="nav-item" href="#/updates" data-route="updates">Updates</a>
+    <a class="nav-item" href="#/docs" data-route="docs">Docs</a>
+    <a class="nav-item nav-ext" href="/user" target="_blank" rel="noopener">Status<span class="nav-arrow" aria-hidden="true">&#8599;</span></a>
+    <a class="nav-item nav-ext" href="/status" target="_blank" rel="noopener">Uptime<span class="nav-arrow" aria-hidden="true">&#8599;</span></a>
+    <a class="nav-item nav-ext" href="/legal" target="_blank" rel="noopener">Privacy<span class="nav-arrow" aria-hidden="true">&#8599;</span></a>
+  </nav>
   <div class="header-right">
     <span id="net-badge" class="net-badge hidden"></span>
     <span id="conn-badge" class="conn-badge hidden"></span>
     <span id="fp-wrap" class="fp-wrap hidden"><span id="fp-display"></span></span>
-    <span class="tagline">E2E · ECDH · SHA-256 · Zero Storage</span>
+    <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch theme" title="Switch theme">&#9790;</button>
   </div>
+ </div>
 </header>
 
 <main>
+<div class="view" id="view-transfer">
+
+<!-- [STEP13] session bar: time left, and the End session button -->
+<div id="sessbar" class="sessbar hidden" title="A session also ends after 10 minutes without activity.">
+  <span class="sessbar-dot" aria-hidden="true"></span>
+  <span id="sessbar-text" class="sessbar-text"></span>
+  <button type="button" id="sessbar-end" class="sessbar-btn sessbar-end">End session</button>
+  <button type="button" id="sessbar-close" class="sessbar-btn hidden">Close</button>
+</div>
 
 <!-- ══ HOME ═══════════════════════════════════════════════════════════ -->
 <section id="scr-home" class="screen active">
-  <h1 class="hero-title">Transfer files<br/><em>nobody can see.</em></h1>
-  <p class="hero-sub">WebRTC P2P · ECDH key exchange · AES-GCM · SHA-256 integrity · Multi-file · QR pairing</p>
+  <div class="home-hero">
+    <h1 class="hero-title">Private file transfer, device to device.</h1>
+    <p class="hero-sub">Files travel encrypted between the two browsers. Our server only helps them find each other.</p>
+  </div>
   <div class="role-cards">
-    <button class="role-card" onclick="App.chooseSender()">
-      <span class="role-icon">📤</span>
-      <strong>Send Files</strong>
-      <span>Generate key · Queue files · Encrypt · Transfer</span>
+    <button type="button" class="role-card role-send" data-click="chooseSender">
+      <span class="role-step">01 · Send</span>
+      <span class="role-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+      <strong>I have the files</strong>
+      <span class="role-desc">Create a one-time key. Share it as a link or a QR code, then pick the files.</span>
+      <span class="role-cta">Create a key</span>
     </button>
-    <button class="role-card" onclick="App.chooseReceiver()">
-      <span class="role-icon">📥</span>
-      <strong>Receive Files</strong>
-      <span>Enter key or scan QR · Decrypt · Download</span>
+    <button type="button" class="role-card role-recv" data-click="chooseReceiver">
+      <span class="role-step">02 · Receive</span>
+      <span class="role-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></span>
+      <strong>I have a key</strong>
+      <span class="role-desc">Type the key from the other device, or scan its QR code.</span>
+      <span class="role-cta">Enter the key</span>
     </button>
   </div>
-  <div class="feature-grid">
-    <div class="feat">🔐 ECDH + AES-GCM</div>
-    <div class="feat">✅ SHA-256 integrity</div>
-    <div class="feat">📦 Multi-file queue</div>
-    <div class="feat">📷 QR code pairing</div>
-    <div class="feat">🔁 5× auto-reconnect</div>
-    <div class="feat">🌍 TURN relay fallback</div>
-    <div class="feat">⏩ Resume transfers</div>
-    <div class="feat">⚡ Adaptive compression</div>
+  <div class="trust-grid">
+    <div class="trust-card">
+      <h2>Our server never receives</h2>
+      <ul>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10"/></svg>Your files or their contents</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10"/></svg>File names, sizes or types</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10"/></svg>The encryption keys</li>
+      </ul>
+    </div>
+    <div class="trust-card">
+      <h2>What it does see</h2>
+      <ul>
+        <li><span class="dot" aria-hidden="true"></span>Your IP address and when you connect</li>
+        <li><span class="dot" aria-hidden="true"></span>The session key (its web log shows it masked)</li>
+        <li><a href="#/docs">How it works</a>&nbsp;·&nbsp;<a href="/legal" target="_blank" rel="noopener">Privacy policy</a></li>
+      </ul>
+    </div>
   </div>
 </section>
 
 <!-- ══ SENDER ═══════════════════════════════════════════════════════════ -->
 <section id="scr-sender" class="screen">
-  <button class="back-btn" onclick="App.reset()">← Back</button>
+  <button class="back-btn" data-click="reset">← Back</button>
   <h2 class="screen-title">Send Files</h2>
 
   <p id="sender-status" class="status-msg"></p>
@@ -114,29 +201,63 @@
   </div>
 
   <div class="steps">
+   <div class="pane pane-side">   <!-- [STEP10b] -->
 
     <!-- Step 1: Generate key -->
     <div class="step" id="step-genkey">
-      <div class="step-n">01</div>
       <div class="step-body">
         <h3>Generate Session Key</h3>
-        <p>12-char one-time key · expires in 5 minutes</p>
-        <button class="btn-primary" id="btn-gen" onclick="App.generateKey()">Generate Key</button>
+        <p>One-time key · it expires if nobody uses it</p>
+        <button class="btn-primary" id="btn-gen" data-click="generateKey">Generate Key</button>
       </div>
     </div>
 
     <!-- Step 2: Share key -->
     <div class="step hidden" id="step-sharekey">
-      <div class="step-n">02</div>
       <div class="step-body">
-        <h3>Share This Key</h3>
+        <h3 id="sharekey-title">Share This Key</h3>
+        <div class="live-row">   <!-- [STEP10b] shown instead of key / link / QR once the receiver is in -->
+          <span>Receiver connected</span>
+          <button type="button" id="key-reveal" class="copy-btn">Show key</button>
+        </div>
+        <div class="sas-box hidden" role="group" aria-labelledby="sas-head-s">   <!-- [STEP11a] -->
+          <div class="sas-head" id="sas-head-s">Verification code</div>
+          <div class="sas-code" aria-live="polite"></div>
+          <p class="sas-help">Compare it with the other device by phone, chat or in person. It has to be exactly the same on both.</p>
+          <p class="sas-changed hidden">The other device has a new key (it refreshed its page, or someone is in between). Compare the new code.</p>
+          <div class="sas-actions">
+            <button type="button" class="btn-primary sas-ok">Codes match</button>
+            <button type="button" class="btn-secondary sas-no">They differ</button>
+          </div>
+          <p class="sas-state"></p>
+          <button type="button" class="sas-skip hidden">Send without checking</button>
+        </div>
         <div class="key-row">
           <span id="key-display" class="key-text">────────────</span>
-          <button class="copy-btn" onclick="App.copyKey()">⎘ Copy</button>
+          <button class="copy-btn" data-click="copyKey">Copy</button>
+        </div>
+        <div id="share-wrap" class="share-wrap">
+          <p class="qr-hint">Send the link — the receiver only has to open it and tap Connect:</p>
+          <div class="share-row">
+            <button type="button" id="share-native" class="share-btn hidden">Share…</button>
+            <a id="share-wa" class="share-btn" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <a id="share-tg" class="share-btn" target="_blank" rel="noopener noreferrer">Telegram</a>
+            <a id="share-mail" class="share-btn">Email</a>
+            <a id="share-sms" class="share-btn">SMS</a>
+            <button type="button" id="share-copy" class="share-btn">Copy link</button>
+          </div>
+          <p class="hint">Whoever opens it can only ask to join — nothing is sent until you tap Allow. A link or QR code also verifies the connection by itself; if you read out only the 12-character key, compare the code below.</p>
+          <label class="sas-req" for="sas-req"><input type="checkbox" id="sas-req"/><span><strong>Check the verification code before files are sent</strong><small>Once connected, both devices show the same 6 digits. Your files wait until you compare them (phone or in person) and tap Codes match.</small></span></label>
         </div>
         <div id="qr-wrap" class="qr-wrap hidden">
-          <p class="qr-hint">Or share the QR code:</p>
-          <div id="qr-canvas"></div>
+          <button type="button" id="qr-toggle" class="share-btn" aria-expanded="false" aria-controls="qr-box">Show QR code</button>
+          <div id="qr-box" class="qr-box">
+            <p class="qr-hint">Let the receiver scan it:</p>
+            <button type="button" id="qr-open" class="qr-tile" aria-label="Show the QR code full screen">
+              <div id="qr-canvas"></div>
+              <span class="qr-tile-cta">Tap to enlarge</span>
+            </button>
+          </div>
         </div>
         <div class="timer-wrap">
           <span>Expires in <span id="timer">5:00</span></span>
@@ -146,15 +267,17 @@
       </div>
     </div>
 
+   </div><!-- /pane-side -->
+   <div class="pane pane-main">   <!-- [STEP10b] -->
+
     <!-- Step 3: Add files -->
     <div class="step hidden" id="step-files">
-      <div class="step-n">03</div>
       <div class="step-body">
         <h3>Add Files</h3>
         <div class="drop-zone" id="drop-zone">
-          <span class="drop-icon">📁</span>
-          <span>Drag & drop or <label class="link" for="file-input">browse</label></span>
-          <input type="file" id="file-input" multiple hidden onchange="App.filesSelected(this)"/>
+          <span class="drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span>
+          <span>Drop files here or <label class="link" for="file-input">choose files</label></span>
+          <input type="file" id="file-input" multiple hidden data-change="filesSelected"/>
         </div>
         <div id="file-list" class="file-list"></div>
       </div>
@@ -162,7 +285,6 @@
 
     <!-- Step 4: Waiting for peer -->
     <div class="step hidden" id="step-waitpeer">
-      <div class="step-n">04</div>
       <div class="step-body">
         <h3>Waiting for Receiver…</h3>
         <div class="pulse"></div>
@@ -172,22 +294,44 @@
 
     <!-- Step 5: Transfer -->
     <div class="step hidden" id="step-transferring">
-      <div class="step-n">05</div>
       <div class="step-body">
         <h3>Transferring</h3>
-        <div class="transfer-controls">
-          <button class="btn-secondary" id="btn-pause" onclick="App.togglePause()">⏸ Pause</button>
+        <div class="transfer-controls" id="transfer-controls">
+          <button class="btn-secondary" id="btn-pause" data-click="togglePause">Pause</button>
         </div>
         <div id="send-file-list" class="file-list"></div>
       </div>
     </div>
 
+    <!-- Step 6: Files the other device sends back [STEP7d] -->
+    <div class="step hidden" id="step-incoming">
+      <div class="step-body">
+        <h3>Files from the other device</h3>
+    <div id="yop-overall-progress" class="overall-progress hidden">
+      <div class="op-header">
+        <span id="yop-files">0 / 0 files</span>
+        <span id="yop-bytes"></span>
+        <span id="yop-speed"></span>
+      </div>
+      <div class="op-bar"><div id="yop-fill" class="op-fill"></div></div>
+      <div class="op-footer">
+        <span id="yop-pct">0%</span>
+        <span id="yop-eta"></span>
+      </div>
+    </div>
+        <p id="y-status" class="status-msg"></p>
+        <div id="y-file-list" class="file-list"></div>
+        <div id="y-download-list" class="download-list"></div>
+      </div>
+    </div>
+
+   </div><!-- /pane-main -->
   </div><!-- /steps -->
 </section>
 
 <!-- ══ RECEIVER ═══════════════════════════════════════════════════════════ -->
 <section id="scr-receiver" class="screen">
-  <button class="back-btn" onclick="App.reset()">← Back</button>
+  <button class="back-btn" data-click="reset">← Back</button>
   <h2 class="screen-title">Receive Files</h2>
 
   <!-- ── Overall Progress Bar receiver side (NEW) ── -->
@@ -205,72 +349,353 @@
   </div>
 
   <div class="steps">
+   <div class="pane pane-side">   <!-- [STEP10b] -->
 
     <!-- Step 1: Enter key -->
     <div class="step" id="step-recv-key">
-      <div class="step-n">01</div>
       <div class="step-body">
         <h3>Enter Session Key</h3>
+        <p id="link-note" class="hint link-note hidden">Key filled in from the link you opened — tap Connect to join.</p>
         <div class="key-input-row">
           <input type="text" id="recv-key-input" class="key-input"
                  placeholder="ABCD1234EFGH" maxlength="16"
-                 oninput="this.value=this.value.toUpperCase()"
-                 onkeydown="if(event.key==='Enter') App.joinSession()"/>
-          <button class="btn-primary" onclick="App.joinSession()">Connect</button>
-          <button class="btn-secondary" onclick="App.scanQR()" title="Scan QR code">📷</button>
+                 data-upper
+                 data-enter="joinSession"/>
+          <button class="btn-primary" data-click="joinSession">Connect</button>
+          <button class="btn-secondary" data-click="scanQR" title="Scan QR code"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7"/></svg>Scan QR</button>
         </div>
       </div>
     </div>
 
     <!-- Step 2: Waiting -->
     <div class="step hidden" id="step-recv-wait">
-      <div class="step-n">02</div>
       <div class="step-body">
-        <h3>Connected — Waiting for Sender</h3>
+        <h3 id="recv-wait-title">Connected — Waiting for Sender</h3>
         <div class="pulse"></div>
         <p id="recv-status" class="status-msg">Waiting for sender to begin…</p>
+        <div class="sas-box hidden" role="group" aria-labelledby="sas-head-r">   <!-- [STEP11a] -->
+          <div class="sas-head" id="sas-head-r">Verification code</div>
+          <div class="sas-code" aria-live="polite"></div>
+          <p class="sas-help">Compare it with the other device by phone, chat or in person. It has to be exactly the same on both.</p>
+          <p class="sas-changed hidden">The other device has a new key (it refreshed its page, or someone is in between). Compare the new code.</p>
+          <div class="sas-actions">
+            <button type="button" class="btn-primary sas-ok">Codes match</button>
+            <button type="button" class="btn-secondary sas-no">They differ</button>
+          </div>
+          <p class="sas-state"></p>
+          <button type="button" class="sas-skip hidden">Send without checking</button>
+        </div>
       </div>
     </div>
 
+   </div><!-- /pane-side -->
+   <div class="pane pane-main">   <!-- [STEP10b] -->
+
     <!-- Step 3: Receiving -->
     <div class="step hidden" id="step-recv-transfer">
-      <div class="step-n">03</div>
       <div class="step-body">
         <h3>Receiving Files</h3>
-        <p id="recv-status" class="status-msg"></p>
         <div id="recv-file-list" class="file-list"></div>
       </div>
     </div>
 
     <!-- Step 4: Downloads -->
     <div class="step hidden" id="step-downloads">
-      <div class="step-n">04</div>
       <div class="step-body">
         <h3>Files Ready</h3>
         <div id="download-list" class="download-list"></div>
       </div>
     </div>
 
+    <!-- Step 5: Send files to the other device [STEP7d] -->
+    <div class="step hidden" id="step-recv-send">
+      <div class="step-body">
+        <h3>Send files to the other device</h3>
+        <p class="hint">The other device sees the names and sizes first and has to accept them.</p>
+        <div class="drop-zone" id="back-drop-zone">
+          <span class="drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span>
+          <span>Drop files here or <label class="link" for="back-file-input">choose files</label></span>
+          <input type="file" id="back-file-input" multiple hidden data-change="sendBack"/>
+        </div>
+    <div id="xop-overall-progress" class="overall-progress hidden">
+      <div class="op-header">
+        <span id="xop-files">0 / 0 files</span>
+        <span id="xop-bytes"></span>
+        <span id="xop-speed"></span>
+      </div>
+      <div class="op-bar"><div id="xop-fill" class="op-fill"></div></div>
+      <div class="op-footer">
+        <span id="xop-pct">0%</span>
+        <span id="xop-eta"></span>
+      </div>
+    </div>
+        <p id="x-status" class="status-msg"></p>
+        <div id="x-file-list" class="file-list"></div>
+      </div>
+    </div>
+
+   </div><!-- /pane-main -->
   </div><!-- /steps -->
 </section>
 
 <!-- ══ DONE ═══════════════════════════════════════════════════════════ -->
 <section id="scr-done" class="screen">
   <div class="done-wrap">
-    <div class="done-icon">✅</div>
+    <div class="done-icon"><span class="di-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10"/></svg></span><span class="di-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 7v6M12 17h.01"/></svg></span></div>
     <h2>All Files Delivered</h2>
-    <p>Secure · Peer-to-peer · Zero server storage</p>
-    <button class="btn-primary" onclick="App.reset()">New Transfer</button>
+    <p>Encrypted between your devices · Not stored on our server</p>
+    <button class="btn-primary" data-click="reset">New Transfer</button>
+  </div>
+</section>
+
+</div><!-- /view-transfer -->
+
+<!-- ══ LATEST UPDATES ═════════════════════════════════════════════════ -->
+<section class="view hidden" id="view-updates" aria-labelledby="upd-title">
+  <div class="page">
+    <h2 class="page-title" id="upd-title">Latest updates</h2>
+    <p class="page-sub">What changed in DropKey, newest first.</p>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-tag">New</span><span class="upd-date">Dec 2026</span></div>
+      <h3>A new look</h3>
+      <ul>
+        <li>A cleaner design with a menu at the top. On phones the menu turns into buttons and the cards stack.</li>
+        <li>New fonts (Manrope and IBM Plex Mono), served by DropKey itself like the old ones.</li>
+        <li>Only the look changed: encryption, the transfer itself and your settings work as before.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>Privacy page, masked logs and stricter security headers</h3>
+      <ul>
+        <li>The Privacy &amp; Terms page was rewritten for DropKey: what the server receives, what it logs and for how long, and who runs it.</li>
+        <li>The web server's log now writes "[masked]" in place of session keys and reconnect secrets.</li>
+        <li>Every page now loads its fonts and scripts only from DropKey, and the web server sends a stricter security policy for all pages.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>The transfer page only runs DropKey's own code</h3>
+      <ul>
+        <li>The transfer page now carries a security policy (Content-Security-Policy) that tells the browser to run only scripts that come from DropKey itself, and to refuse inline scripts and inline styles. If someone ever managed to inject text into the page, the browser would not run a script that was not part of DropKey.</li>
+        <li>It also limits where the page may load fonts, images and styles from and where it may connect (this site, plus its WebSocket).</li>
+        <li>This is an extra layer, not a guarantee: it does not protect against a changed copy of DropKey's own files on the server, and it applies to the transfer page only.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>The transfer page loads nothing from other websites</h3>
+      <ul>
+        <li>The QR code library and the fonts used to be fetched from third-party servers (a code CDN and Google Fonts) every time this page opened. They are now served by DropKey itself, so opening the transfer page no longer sends a request to those companies.</li>
+        <li>The QR scanner is only downloaded when you tap Scan QR.</li>
+        <li>The small "i" diagnostics button is gone.</li>
+        <li>The page's buttons no longer rely on scripts written inside the page markup.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>Sessions have limits, and End session really ends them</h3>
+      <ul>
+        <li>A session now ends after 10 minutes in which no file moves and nobody touches the page, and at the latest 2 hours after its key was made. A countdown shows the time left; before an idle session ends, a warning with its own countdown appears. Tapping anywhere keeps it open.</li>
+        <li>End session, the Back button and New Transfer now end the session on both devices at once: the server forgets the key and the other device is told. Before, Back only closed this page's side, and the server kept the session until its own time limit.</li>
+        <li>If the session ends on its own (idle or time limit) or the other device ends it, a page that already received files keeps them until you close it; the keys and the connection are dropped. End session, Back and New Transfer clear the page.</li>
+        <li>These timers run in the page. They protect against a forgotten tab, not against someone who changes the page's code.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>More precise wording on the home page</h3>
+      <ul>
+        <li>The home page no longer says "nobody can see" or "Zero Storage". Both promised more than DropKey can: a relay server, when one is used, sees how much data flows and when, and a manually typed key is only checked once the two verification codes are compared.</li>
+        <li>It now says what holds: your files are encrypted between your two devices and are not stored on the DropKey server. The Documentation page lists what the server does see.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>File names, sizes and types stay between the two devices</h3>
+      <ul>
+        <li>The DropKey server no longer receives the names, sizes or types of your files, and the progress messages no longer say how far a file has got. These details go only from one device to the other, inside the encrypted connection.</li>
+        <li>The server still sees the session key, the devices' IP addresses, timing and a count of files delivered or failed. A relay server, when one is used, can still see how much data flows.</li>
+        <li>The file-type blocklist that the server applied is gone with this. The sending device still checks its own files before it sends them.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>Link secret: automatic verification</h3>
+      <ul>
+        <li>The share link and the QR code now carry a secret that never goes to the server. When the receiver joins that way, both devices prove to each other that nobody sat in the middle of the handshake, and the verification code is marked <i>verified automatically</i>: nothing to compare.</li>
+        <li>If you tick <b>Check the verification code before files are sent</b>, a link or QR join releases the files by itself.</li>
+        <li>Typing the 12-character key still works: then you compare the code by hand, as before.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Dec 2026</span></div>
+      <h3>Verification code</h3>
+      <ul>
+        <li>After the two devices connect, both show the same 6-digit code. Compare it by phone or in person: if it differs, someone changed the keys on the way. Documentation says what it does and does not cover.</li>
+        <li>Optional: tick <b>Check the verification code before files are sent</b> before you share the key. Your files then wait until you tap <b>Codes match</b>.</li>
+        <li>The handshake has a confirmation step: your files start only after the other device has shown that it holds the same keys.</li>
+        <li>The private key of each device is created as non-exportable.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Nov 2026</span></div>
+      <h3>Dashboard and wide-screen layout</h3>
+      <ul>
+        <li>Sidebar with the Transfer, Latest updates and Documentation pages. A transfer that is running keeps running while you read them.</li>
+        <li>Desktop: key and link on the left, files and progress on the right. Once the receiver is connected the key card shrinks to one line (<b>Show key</b> brings it back).</li>
+        <li>The QR code sits behind a <b>Show QR code</b> button.</li>
+        <li>A single file shows one progress row, not two bars. The receiver's finished file shows 100% (it could stay at 99%).</li>
+        <li>The code in the page header was removed. It was not a usable verification code. A real one is the next step.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">28 Nov 2026</span></div>
+      <h3>Route label that tells the truth, steadier speed</h3>
+      <ul>
+        <li>"P2P Direct" or "Relay (slower)" now follows the route the connection really uses. Before, a relayed connection could still say P2P Direct. Hover the badge for details.</li>
+        <li>Speed and ETA are an average of the last 8 seconds. After a resume they no longer jump to absurd values.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">24 Nov 2026</span></div>
+      <h3>Resume after a refresh</h3>
+      <ul>
+        <li>Refresh either page during a big transfer and it continues where it stopped (files of 64 MB and larger; smaller files start again). After refreshing the sender's own page, the files have to be added again.</li>
+        <li>The connection checks itself and reconnects when it drops.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">11 Nov 2026</span></div>
+      <h3>A refresh keeps your session</h3>
+      <ul>
+        <li>The page that made the key can be refreshed without losing the session or asking for Allow again.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">2 Nov 2026</span></div>
+      <h3>Server hardening</h3>
+      <ul>
+        <li>Stricter web-server settings. The backend port is no longer reachable directly from the internet.</li>
+      </ul>
+    </article>
+
+    <article class="pcard">
+      <div class="upd-meta"><span class="upd-date">Oct 2026</span></div>
+      <h3>Foundations</h3>
+      <ul>
+        <li>Share links (WhatsApp, Telegram, Email, SMS, copy) and an Allow / Deny prompt on the sender's side.</li>
+        <li>Two-way transfer: once connected, both devices can send files. The other side accepts each batch.</li>
+        <li>Files are cut into chunks. Each chunk is encrypted (AES-GCM) with a key made by the two browsers, and each file is checked with SHA-256 when it arrives.</li>
+        <li>Big files are written to the browser's disk storage instead of memory while receiving.</li>
+        <li>Light and dark theme, full-screen QR code and QR scanner.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<!-- ══ DOCUMENTATION ══════════════════════════════════════════════════ -->
+<section class="view hidden" id="view-docs" aria-labelledby="doc-title">
+  <div class="page page-docs">
+    <h2 class="page-title" id="doc-title">Documentation</h2>
+    <p class="page-sub">How to use DropKey, how it works, and what to know before you rely on it.</p>
+
+    <div class="docs-grid">
+      <nav class="toc" aria-label="On this page">
+        <button type="button" data-scroll="doc-start">Quick start</button>
+        <button type="button" data-scroll="doc-how">How it works</button>
+        <button type="button" data-scroll="doc-limits">Good to know</button>
+        <button type="button" data-scroll="doc-trouble">Troubleshooting</button>
+      </nav>
+
+      <div class="docs-body">
+        <article class="pcard" id="doc-start">
+          <h3>Quick start</h3>
+          <h4>Sending</h4>
+          <ol>
+            <li>Open <b>Transfer</b>, choose <b>Send Files</b> and tap <b>Generate Key</b>.</li>
+            <li>Send the link (WhatsApp, Telegram, Email, SMS or copy it) or the key itself. <b>Show QR code</b> displays a code that a phone can scan.</li>
+            <li>Add your files. When the receiver asks to join, look at the device name and tap <b>Allow</b> only if you expect it.</li>
+            <li>The transfer starts. Progress, speed and the connection badge are at the top.</li>
+          </ol>
+          <h4>Receiving</h4>
+          <ol>
+            <li>Open the link you were sent (the key is filled in), or choose <b>Receive Files</b> and type the key or scan the QR code.</li>
+            <li>Tap <b>Connect</b> and wait for the sender to tap Allow.</li>
+            <li>The files arrive and are checked. Download each one when it is done.</li>
+          </ol>
+          <h4>Both ways</h4>
+          <p>Once connected, the receiver can also send files back. The other side sees the file names and sizes and has to accept each batch.</p>
+        </article>
+
+        <article class="pcard" id="doc-how">
+          <h3>How it works</h3>
+          <ul>
+            <li><b>Direct connection.</b> The two browsers connect to each other (WebRTC). The DropKey server only introduces them and passes the small set-up messages.</li>
+            <li><b>Encryption.</b> For every connection each browser makes a new key pair (ECDH P-256). From the shared secret both derive an AES-256-GCM key, one key per direction. Every chunk gets its own random IV and is tied to its position in the file, so a chunk that is changed, cut or moved fails to decrypt. After the last chunk the file is checked with SHA-256.</li>
+            <li><b>The route badge.</b> "P2P Direct" means the data goes straight between the devices. "Relay (slower)" means a relay server forwards it because no direct path was possible. The relay only sees encrypted data. Hover the badge to see the details.</li>
+            <li><b>What the DropKey server sees.</b> The session key, the devices' IP addresses, timing, and a count of files reported as delivered or failed. File names, sizes and types go only between the two devices, inside the encrypted connection: the server does not receive them, and it does not see file contents. A relay server, when one is used, passes encrypted data on and can see how much flows and when, so anyone on the network path can still estimate how big a transfer is. A device that still runs an older page may announce its file names to the server until it is refreshed.</li>
+            <li><b>Verification code.</b> The two browsers swap their public keys through the DropKey server, so a server that was changed or taken over could in theory sit in the middle. To rule that out, both devices show the same 6-digit code, made from both public keys. Compare it by phone or in person; if it differs, someone changed the keys: end the session. DropKey does not force this check: until you do it, you are trusting the server to pass the keys on honestly. Tick <b>Check the verification code before files are sent</b> before you share the key, and your files wait for it. As designed, a device in the middle has about a 1 in a million chance, per attempt, of making the two codes match, and a failed attempt shows as different codes. A refreshed page gets new keys, so its code changes and has to be compared again. Allow / Deny is a separate check: it shows only the device name the other side reports. Share the key only with the person you mean, and tap Allow only for a request you expect.</li>
+            <li><b>Link secret.</b> The share link and the QR code carry a second secret after the <code>#</code> sign (<code>#k=KEY&amp;s=SECRET</code>), which a browser never sends to a server. When the receiver joins through the link or the QR code, both browsers use that secret to prove to each other that they took part in the same handshake, and the code is marked <i>verified automatically</i>: a server that does not have the link cannot make that proof, and a receiver that has the secret stops when the proof is missing. Typing the 12-character key by hand skips this, and then you compare the code as before. The secret sits in the link you send, so share the link like the key, and anyone who gets the whole link can take the receiver's place (you still see Allow / Deny, and the key works once). Both devices keep it in the tab's session storage so that a refresh keeps working; it is not sent anywhere.</li>
+          </ul>
+        </article>
+
+        <article class="pcard" id="doc-limits">
+          <h3>Good to know</h3>
+          <ul>
+            <li><b>One key, one receiver.</b> A key that nobody has used expires after a short time (currently 15 minutes). Once a receiver is in, a second device that types the same key is refused.</li>
+            <li><b>How long a session lasts.</b> At most 2 hours from when its key was made, and less if it sits idle: after 10 minutes in which no file moves and the page on a device is not used (no tap, key or mouse movement), a warning with a countdown appears, and then the session ends. While the connection to the other device is down, the idle timer waits; the 2-hour limit does not. If the 2 hours run out while files are moving, the session ends when they are done (at most 30 minutes later) and nothing new can start. <b>End session</b>, <b>Back</b> and <b>New Transfer</b> end it at once on both devices: the key stops working and each page drops its keys. A page whose session ended on its own (idle or time limit), or was ended by the other device, keeps the files it already received until you close it; End session, Back and New Transfer clear the page. The server keeps its own time limit as well. These timers run in the page, so they protect against a forgotten tab, not against someone who changes the page's code.</li>
+            <li><b>Refreshing a page.</b> Either page can be refreshed during a transfer. Files of 64 MB and larger continue where they stopped; smaller files start again. The sender has to add the files again after refreshing its own page.</li>
+            <li><b>Free space.</b> While receiving, a big file is kept in the browser's storage and copied to Downloads when you save it, so plan for roughly twice the file size. Private or incognito windows often have a small storage limit; use a normal window for big files.</li>
+            <li><b>Phones.</b> Locking the screen or switching apps can interrupt the connection. DropKey reconnects when you come back, but keep the page in front for big files.</li>
+            <li><b>Speed.</b> It depends on the route. Two devices on the same network are the fastest. Through a relay it is usually slower.</li>
+            <li><b>Browsers.</b> DropKey is tested with Chrome (desktop and Android). Other browsers may work but are not fully tested yet.</li>
+          </ul>
+        </article>
+
+        <article class="pcard" id="doc-trouble">
+          <h3>Troubleshooting</h3>
+          <ul>
+            <li><b>"Key not found or expired".</b> Check the key. If it was used or is old, make a new one on the sender's side.</li>
+            <li><b>Stuck on "waiting for the sender".</b> The sender has to tap Allow.</li>
+            <li><b>"Reconnecting".</b> Check that both devices are online and keep both pages open. DropKey keeps trying. If it does not come back, start a new session.</li>
+            <li><b>Slow transfer.</b> Look at the badge. "Relay (slower)" means no direct path was found; try both devices on the same network.</li>
+            <li><b>"Storage full" on the receiver.</b> Free up space, and avoid a private or incognito window for big files.</li>
+            <li><b>The QR code does not scan.</b> Open <b>Show QR code</b> and tap it to enlarge, or send the link or key instead.</li>
+          </ul>
+          <p>The privacy policy and terms are on the <a href="/legal" target="_blank" rel="noopener">Privacy &amp; Terms</a> page.</p>
+        </article>
+      </div>
+    </div>
   </div>
 </section>
 
 </main>
 
-<footer>DropKey v3 · WebRTC + ECDH + SHA-256 · No server storage · <a href="/user" style="color:var(--accent);text-decoration:none;">Session Status</a> · <a href="/status" style="color:var(--accent);text-decoration:none;">Uptime</a> · <a href="/legal" style="color:var(--accent);text-decoration:none;">Privacy &amp; Terms</a<span>Built by <a href="https://github.com/dkohli-devops" target="_blank" rel="noopener">Deepak Kumar</a> · <a href="https://linkedin.com/in/https://www.linkedin.com/in/deepak-singh-b7a2473ab?utm_source=share_via&utm_content=profile&utm_medium=member_android" target="_blank" rel="noopener">LinkedIn</a></span>></footer>
+<footer>DropKey v3 · WebRTC + ECDH + SHA-256 · Files are not stored on the server · <a href="/user" target="_blank" rel="noopener">Session Status</a> · <a href="/status" target="_blank" rel="noopener">Uptime</a> · <a href="/legal" target="_blank" rel="noopener">Privacy &amp; Terms</a> · <span>Built by <a href="https://github.com/dkohli-devops" target="_blank" rel="noopener">Deepak Kumar</a> · <a href="https://www.linkedin.com/in/deepak-singh-b7a2473ab" target="_blank" rel="noopener">LinkedIn</a></span></footer>
 
-<script src="static/crypto.js"></script>
-<script src="static/optimizer.js"></script>
-<script src="static/webrtc.js"></script>
-<script src="static/app.js"></script>
+</div><!-- /app-main -->
+</div><!-- /app -->
+
+<script src="static/crypto.js?v=5"></script>
+<script src="static/optimizer.js?v=3"></script>
+<script src="static/sink.js?v=3"></script>
+<script src="static/webrtc.js?v=11"></script>
+<script src="static/app.js?v=26"></script>
+<script src="static/shell.js?v=1"></script>
 </body>
 </html>

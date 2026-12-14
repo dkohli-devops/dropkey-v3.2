@@ -1,0 +1,75 @@
+# DropKey CI: runs on every push to main and on every pull request into main.
+#   image    : builds the production Docker image, then runs the test suite INSIDE it
+#              (same Python and same pinned packages as the live server)
+#   frontend : syntax check of the page scripts
+#   audit    : known vulnerabilities in requirements.txt, written to the run summary (report only for now)
+# The one third-party action is pinned to a full commit SHA: a tag can be moved to other code, a SHA cannot.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Image + tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the production image
+        run: docker build -t dropkey-app:ci .
+
+      - name: Run the tests inside the image
+        run: |
+          docker run --rm --entrypoint python \
+            -e NODE_ENV=development -e REDIS_URL= -e METRICS_TOKEN= -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD":/src:ro -w /src dropkey-app:ci \
+            -m pytest -q -p no:cacheprovider
+
+  frontend:
+    name: Page scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Syntax check
+        run: |
+          node --version
+          for f in frontend/static/*.js; do echo "check $f"; node --check "$f"; done
+
+  audit:
+    name: Dependency audit (report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: pip-audit
+        run: |
+          python3 -m venv /tmp/audit
+          /tmp/audit/bin/pip install --quiet pip-audit==2.10.1
+          if /tmp/audit/bin/pip-audit -r requirements.txt --progress-spinner off -f markdown > audit.md; then
+            echo "### Dependency audit: no known vulnerabilities" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Dependency audit::known vulnerabilities found, see the run summary"
+            { echo "### Dependency audit: known vulnerabilities"; echo; cat audit.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi

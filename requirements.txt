@@ -11,8 +11,10 @@
 #   pytest tests/
 
 # ── Web framework ──────────────────────────────────────────────────────
-fastapi==0.115.6
-starlette==0.41.3
+fastapi==0.165.0
+starlette==1.10.0
+annotated-doc==0.0.7
+opentelemetry-api==1.45.2      # needed by FastAPI; API only, no exporter installed; telemetry is off in main.py
 
 # ── ASGI server ────────────────────────────────────────────────────────
 uvicorn[standard]==0.32.1
@@ -20,14 +22,14 @@ gunicorn==23.0.0
 
 # ── WebSocket / multipart ──────────────────────────────────────────────
 websockets==13.1
-python-multipart==0.0.12
+python-multipart==0.0.34
 
 # ── Redis client ───────────────────────────────────────────────────────
 redis[hiredis]==5.2.1
 hiredis==3.0.0
 
 # ── Async runtime ──────────────────────────────────────────────────────
-anyio==4.7.0
+anyio==4.16.0
 sniffio==1.3.1
 exceptiongroup==1.2.2
 
@@ -35,7 +37,7 @@ exceptiongroup==1.2.2
 httptools==0.6.4
 uvloop==0.21.0
 watchfiles==0.24.0
-python-dotenv==1.0.1
+python-dotenv==1.2.4
 
 # ── Pydantic ───────────────────────────────────────────────────────────
 pydantic==2.10.4
@@ -44,13 +46,14 @@ annotated-types==0.7.0
 
 # ── HTTP client ────────────────────────────────────────────────────────
 httpx==0.28.1
-httpcore==1.0.7
-certifi==2024.12.14
-h11==0.14.0
+httpcore==1.0.9
+certifi==2026.11.20
+h11==0.16.0
 
 # ── Utilities ──────────────────────────────────────────────────────────
-idna==3.10
-typing_extensions==4.12.2
+idna==3.20
+typing_extensions==4.16.0
+typing-inspection==0.4.5
 click==8.1.8
 
 # ── AWS SDK — required for CloudWatch metrics push + Secrets Manager ───────
@@ -59,5 +62,5 @@ botocore==1.35.90
 s3transfer==0.10.4
 
 # ── Testing ────────────────────────────────────────────────────────────
-pytest==8.3.4
-pytest-asyncio==0.24.0
+pytest==9.2.0
+pytest-asyncio==1.5.0

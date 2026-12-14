@@ -380,6 +380,10 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url=None,
+    # FastAPI >= 0.16x ships OpenTelemetry hooks (spans carry the URL, and session keys are in URLs). Only the API
+    # package is installed, so nothing is exported; switched off here as well, so an environment variable can never
+    # turn on export of request data.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
 )
 # ── Static frontend files ─────────────────────────────────────────────
 from fastapi.staticfiles import StaticFiles

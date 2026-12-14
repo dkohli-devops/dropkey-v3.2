@@ -3,7 +3,10 @@
 #              (same Python and same pinned packages as the live server)
 #   frontend : syntax check of the page scripts
 #   audit    : known vulnerabilities in requirements.txt, written to the run summary (report only for now)
-# The one third-party action is pinned to a full commit SHA: a tag can be moved to other code, a SHA cannot.
+#   deploy   : only for a push to main, after image + frontend passed and after an approval in the GitHub
+#              environment "production": AWS via OIDC (no stored key), then SSM runs the DropKey-Deploy document
+#              on the server. See deploy/dropkey-deploy.sh.
+# Third-party actions are pinned to a full commit SHA: a tag can be moved to other code, a SHA cannot.
 name: CI
 
 on:
@@ -18,7 +21,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # never cancel a run on main: it may be deploying
 
 jobs:
   image:
@@ -73,3 +76,51 @@ jobs:
             echo "::warning title=Dependency audit::known vulnerabilities found, see the run summary"
             { echo "### Dependency audit: known vulnerabilities"; echo; cat audit.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  deploy:
+    name: Deploy to EC2
+    needs: [image, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production            # waits for the approval; only main may use it
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write                  # lets the job ask GitHub for the OIDC token that AWS checks
+    env:
+      INSTANCE_ID: i-0fe2ae6ee5e7fd450
+    steps:
+      - name: AWS credentials (OIDC, valid for 1 hour)
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c  # v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::088530364851:role/dropkey-github-deploy
+          role-session-name: dropkey-deploy-${{ github.run_id }}
+          aws-region: us-east-2
+
+      - name: Deploy this commit through SSM
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          CMD_ID=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name DropKey-Deploy \
+            --parameters "commit=$COMMIT" --comment "GitHub run $GITHUB_RUN_ID" \
+            --query Command.CommandId --output text)
+          echo "SSM command $CMD_ID for ${COMMIT:0:12}"
+          STATUS=Pending
+          for _ in $(seq 1 90); do                       # up to 15 minutes
+            sleep 10
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut|Undeliverable|Terminated) break ;; esac
+          done
+          echo "status: $STATUS"
+          echo "----- server output -----"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text || true
+          ERR=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query StandardErrorContent --output text 2>/dev/null || true)
+          [ -n "$ERR" ] && [ "$ERR" != "None" ] && { echo "----- server errors -----"; echo "$ERR"; }
+          { echo "### Deploy ${COMMIT:0:12}: $STATUS"; echo; echo "SSM command \`$CMD_ID\`"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$STATUS" = Success ]

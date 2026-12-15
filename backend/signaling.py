@@ -48,7 +48,7 @@ _MSG_RATE_CLOSE_THRESHOLD = 300   # messages/second → close WS 4008
 _WS_PING_INTERVAL = 30
 
 # [STEP7c-1] per-device secret (random, 22-64 URL-safe characters). [STEP22a] Pages send it as the WebSocket
-# subprotocol "dk.sk.<secret>"; ?sk= in the URL is still read for tabs opened before Step 22a.
+# subprotocol "dk.sk.<secret>". [A2] ?sk= in the URL is no longer read (URLs end up in logs; no page sends it any more).
 _SK_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
@@ -96,12 +96,7 @@ class SignalingHandler:
 
         # ── 2. Register peer ───────────────────────────────────────────────────
         # [STEP7c-1] The page's per-device secret. A malformed value counts as "no secret".
-        # [STEP22a] From the subprotocol (main.py passes it); ?sk= only for tabs opened before Step 22a.
-        if sk is None:
-            sk = ws.query_params.get("sk", "") if hasattr(ws, "query_params") else ""
-            if sk:
-                rlog.info("[STEP22a] page sent the secret the old way (?sk=); it was opened before Step 22a",
-                          extra={"event": "legacy_sk_query", "role": role})
+        # [STEP22a] From the subprotocol (main.py passes it). [A2] Nothing else: a ?sk= in the URL is ignored.
         if not _SK_RE.match(sk or ""):
             sk = ""
         try:

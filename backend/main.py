@@ -720,7 +720,7 @@ async def ws_endpoint(websocket: WebSocket, key: str, role: str):
     # [STEP22a] The page sends its per-device secret as a WebSocket subprotocol ("dk.sk.<secret>", next to "dk.v1")
     # instead of ?sk= in the URL: URLs end up in access logs and browser tools, this header does not. The server
     # picks "dk.v1" (a browser drops the socket if the server picks none of the offered names, and the secret must
-    # never be echoed back). Pages that offer nothing (older tabs, the status probe) are accepted as before.
+    # never be echoed back). Pages that offer nothing (the status probe) are accepted, without a secret.
     offered  = [p for p in (websocket.scope.get("subprotocols") or []) if isinstance(p, str)]
     sk_proto = next((p[len("dk.sk."):] for p in offered if p.startswith("dk.sk.")), None)
     await websocket.accept(subprotocol="dk.v1" if "dk.v1" in offered else None)
